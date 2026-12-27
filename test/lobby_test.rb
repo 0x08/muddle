@@ -357,4 +357,35 @@ class LobbyTest < Minitest::Test
     command(anna, "use sword")
     assert_equal "You have already done that.", anna.texts.last
   end
+
+  Clock = Struct.new(:now)
+
+  def test_statistics
+    logger = Logger.new(nil)
+    clock = Clock.new(Time.at(1_000_000_000))
+    engine = MuddleEngine.new(@configuration, logger: logger)
+    @lobby = Lobby.new(engine, passwords: FastPasswords, clock: clock, logger: logger)
+    day = 24 * 60 * 60
+    register("Lurker") # never played
+    anna = join("Anna")
+    bob = join("Bob")
+    assert_equal({ online: 2, recent: 2 }, @lobby.statistics)
+    command(bob, "quit") # still connected, but not playing
+    send_message(bob, "create", name: "Bobby")
+    assert_equal({ online: 1, recent: 2 }, @lobby.statistics)
+
+    clock.now += 6 * day
+    @lobby.tick(0)
+    @lobby.disconnect(anna, 0)
+    assert_equal({ online: 0, recent: 2 }, @lobby.statistics)
+    clock.now += 2 * day
+    assert_equal({ online: 0, recent: 1 }, @lobby.statistics) # Anna was here 2 days ago
+
+    state = YAML.safe_load(YAML.dump(@lobby.state))
+    @lobby = Lobby.new(engine, passwords: FastPasswords, clock: clock, logger: logger)
+    @lobby.restore(state, 0)
+    assert_equal({ online: 0, recent: 1 }, @lobby.statistics)
+    clock.now += 5 * day
+    assert_equal({ online: 0, recent: 0 }, @lobby.statistics)
+  end
 end

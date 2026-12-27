@@ -158,6 +158,22 @@ function run(command, shown = command) {
   send({ type: "command", text: command });
 }
 
+// The numbers below the logo
+
+async function updateStatistics() {
+  if (document.hidden) return;
+  try {
+    const response = await fetch("/statistics");
+    if (!response.ok) throw new Error(response.status);
+    const { online, recent } = await response.json();
+    $("online").textContent = online;
+    $("recent").textContent = recent;
+    $("statistics").hidden = online === undefined;
+  } catch {
+    $("statistics").hidden = true;
+  }
+}
+
 // The connection
 
 function send(message) {
@@ -235,6 +251,7 @@ function receive(event) {
       if (log.dataset.character !== event.name) log.replaceChildren();
       log.dataset.character = event.name;
       show("game");
+      setTimeout(updateStatistics, 1000); // now includes us
       break;
     case "room":
       printRoom(event);
@@ -335,7 +352,11 @@ input.addEventListener("keydown", (event) => {
 // Phones drop the connection while locked; don't wait for the timer on return.
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !socket && session.token) resume();
+  updateStatistics();
 });
+
+updateStatistics();
+setInterval(updateStatistics, 30000);
 
 if (session.token) {
   setStatus("Connecting...");

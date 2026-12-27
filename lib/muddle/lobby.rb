@@ -20,14 +20,16 @@ class Lobby
   SESSION_SECONDS = 12 * 60 * 60
   MAX_FAILED_LOGINS = 5
   LOCK_SECONDS = 60
+  RECENT_SECONDS = 7 * 24 * 60 * 60
 
   # Runs slow work and then calls the block with the result, which is nil if
   # the work failed. The server replaces this to do the work in the background.
   attr_writer :background
 
-  def initialize(engine, passwords: Password, logger: Logger.new($stdout))
+  def initialize(engine, passwords: Password, clock: Time, logger: Logger.new($stdout))
     @engine = engine
     @passwords = passwords
+    @clock = clock
     @logger = logger
     @background = ->(work, &done) { done.call(work.call) }
     @accounts = {} # folded name => Account
@@ -57,6 +59,8 @@ class Lobby
   def tick(now)
     @engine.tick(now)
     @accounts.each_value do |account|
+      # Once an hour is enough for those who play for days on end.
+      touch(account) if in_game?(account) && @clock.now.to_i - account.last_played >= 3600
       next if account.session.nil? || account.client || now - account.disconnected_at < SESSION_SECONDS
       account.session = nil
     end
@@ -67,6 +71,15 @@ class Lobby
       client.deliver(type: "message", style: "system", text: "The world is restarting. Hold on...")
       client.close
     end
+  end
+
+  # How many people are playing now, and how many have in the past 7 days.
+  def statistics
+    since = @clock.now.to_i - RECENT_SECONDS
+    {
+      online: @accounts.each_value.count { |a| in_game?(a) },
+      recent: @accounts.each_value.count { |a| in_game?(a) || (a.last_played && a.last_played > since) },
+    }
   end
 
   # Tells, once, whether accounts have changed in a way that nobody would want
@@ -217,8 +230,15 @@ class Lobby
     client.deliver(type: "welcome", account: account.name, token: token)
   end
 
+  def touch(account)
+    account.last_played = @clock.now.to_i
+  end
+
   def detach(account, now)
-    @engine.disconnect(account.playing, now) if in_game?(account)
+    if in_game?(account)
+      touch(account)
+      @engine.disconnect(account.playing, now)
+    end
     account.client = nil
     account.disconnected_at = now
     @logger.info("account #{account.name} disconnected")
@@ -293,6 +313,7 @@ class Lobby
     end
     account.playing = character
     account.client.deliver(type: "playing", name: character.name)
+    touch(account)
     @engine.enter(character, account.client)
   end
 
@@ -300,6 +321,7 @@ class Lobby
     @engine.command(account.playing, text)
     return if @engine.present?(account.playing)
     # They quit.
+    touch(account)
     account.playing = nil
     show_menu(account)
   end
@@ -324,6 +346,7 @@ class Lobby
       "password" => account.password_hash,
       "session" => account.session,
       "playing" => account.playing&.id,
+      "last_played" => account.last_played,
       "characters" => account.characters.to_h do |c|
         [c.id, { "name" => c.name, "location" => c.location.id, "hitpoints" => c.hitpoints, "newcomer" => c.newcomer,
                  "title" => c.title, "notes" => c.notes.dup, "done" => c.done.dup, "present" => @engine.present?(c) }]
@@ -334,6 +357,7 @@ class Lobby
   def restore_account(name, saved, now)
     account = Account.new(name, saved["password"])
     account.session = saved["session"]
+    account.last_played = saved["last_played"]
     account.disconnected_at = now # they get the usual time to reconnect
     (saved["characters"] || {}).each do |id, c|
       character = Player.new(id, c["name"], @engine.find_location(c["location"]) || @engine.start_location)

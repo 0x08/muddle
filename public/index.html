@@ -9,10 +9,16 @@
   <script src="/client.js" defer></script>
 </head>
 <body>
-  <pre id="logo" role="img" aria-label="Muddle"> __  __         _    _ _
+  <header id="header">
+    <pre id="logo" role="img" aria-label="Muddle"> __  __         _    _ _
 |  \/  |_  _ __| |__| | |___
 | |\/| | || / _` / _` | / -_)
 |_|  |_|\_,_\__,_\__,_|_\___|</pre>
+    <p id="statistics" hidden>
+      <span>Playing now: <b id="online"></b></span>
+      <span>Past 7 days: <b id="recent"></b></span>
+    </p>
+  </header>
 
   <p id="status" role="status"></p>
 

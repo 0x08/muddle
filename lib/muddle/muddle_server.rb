@@ -78,6 +78,7 @@ class MuddleServer
     @inbox = Thread::Queue.new
     @jobs = Thread::Queue.new
     @last_tick = nil
+    @statistics = "{}"
     @sessions = {}.compare_by_identity # client => queue that ends its session
     @files = FILES.transform_values do |file, type|
       [File.binread(File.join(PUBLIC_DIRECTORY, file)), type]
@@ -134,6 +135,8 @@ class MuddleServer
       respond(405, "Method not allowed\n")
     elsif path == "/healthz"
       healthy? ? respond(200, "ok\n") : respond(503, "game loop stalled\n")
+    elsif path == "/statistics"
+      respond(200, @statistics, "application/json")
     elsif (content, type = @files[path])
       respond(200, content, type)
     else
@@ -169,6 +172,7 @@ class MuddleServer
         when :tick
           @lobby.tick(now)
           @last_tick = now
+          @statistics = JSON.generate(@lobby.statistics)
         end
         save if @lobby.accounts_changed?
       rescue => e

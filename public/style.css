@@ -23,16 +23,28 @@ body {
   font: 16px/1.5 ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace;
 }
 
+#header {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: 1rem;
+  padding: .5rem 1rem;
+}
+
 #logo {
-  align-self: flex-start;
-  margin: .5rem 1rem;
+  margin: 0;
   color: var(--accent);
   font: 700 8px/1.2 "DejaVu Sans Mono", Menlo, Consolas, monospace;
 }
 
+#statistics { margin: 0; color: var(--dim); font-size: 13px; }
+#statistics span { display: block; }
+
 /* Next to the console if there's room, or else above it. */
 @media (min-width: 1200px) {
-  #logo { position: fixed; top: 1rem; left: 1rem; margin: 0; font-size: 10px; }
+  #header { display: block; position: fixed; top: 0; left: 0; padding: 1rem; }
+  #logo { font-size: 10px; }
+  #statistics { margin-top: 1rem; }
 }
 
 #status { margin: 0; padding: 1rem 1rem 0; color: var(--error); }

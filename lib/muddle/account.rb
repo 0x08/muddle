@@ -10,6 +10,8 @@ class Account
   # The character being played. It stays set when the connection is lost, so
   # that reconnecting continues the game.
   attr_accessor :playing
+  # When somebody last played, in seconds since 1970, or nil.
+  attr_accessor :last_played
   attr_accessor :failed_logins, :locked_until
 
   def initialize(name, password_hash)
