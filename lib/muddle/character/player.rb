@@ -1,13 +1,13 @@
 require_relative "character"
 
 class Player < Character
-  attr_reader :token, :inventory
+  attr_reader :id, :inventory
   # The connected client, or nil while the player is disconnected.
   attr_accessor :client, :disconnected_at
 
-  def initialize(name, location, token, client)
+  def initialize(name, location, id, client = nil)
     super(name, location)
-    @token = token
+    @id = id
     @client = client
     @inventory = []
   end

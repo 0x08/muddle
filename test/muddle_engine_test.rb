@@ -1,5 +1,6 @@
 require "minitest/autorun"
 require "logger"
+require "yaml"
 require_relative "../lib/muddle/configuration"
 require_relative "../lib/muddle/muddle_engine"
 
@@ -185,5 +186,68 @@ class MuddleEngineTest < Minitest::Test
     assert_operator moved["sailor"], :>=, 4
     assert_operator moved["parrot"], :>=, 4
     assert_equal 0, moved["prisoner"]
+  end
+
+  # A new engine as after a restart, by way of YAML like the real thing.
+  def restart(world = WORLD, now: 1000)
+    state = YAML.safe_load(YAML.dump(@engine.state))
+    @configuration = Configuration.new(logger: Logger.new(nil))
+    @configuration.parse_dict(world)
+    @engine = MuddleEngine.new(@configuration, logger: Logger.new(nil))
+    @engine.restore(state, now)
+  end
+
+  def resume(client, now)
+    FakeClient.new.tap do |back|
+      @engine.receive(back, { "type" => "resume", "token" => client.last("welcome")[:token] }, now)
+    end
+  end
+
+  def test_restart_keeps_players_items_and_npcs
+    anna = join("Null") # a name that YAML could misread
+    command(anna, "get sword")
+    command(anna, "go north")
+    @configuration.npcs["parrot"].location = @configuration.locations["beach"]
+    before = @engine.state
+    restart
+    assert_equal before, @engine.state
+    refute_includes YAML.dump(before), anna.last("welcome")[:token]
+
+    back = resume(anna, 1050)
+    assert_equal "North beach", back.last("room")[:name]
+    assert_equal "Null", back.last("welcome")[:name]
+    command(back, "i")
+    assert_equal "You are carrying: Rusty old sword.", back.texts.last
+  end
+
+  def test_players_who_do_not_return_after_a_restart_drop_their_things
+    command(join("Anna"), "get sword")
+    restart
+    @engine.tick(1059)
+    assert_empty @configuration.locations["beach"].items
+    @engine.tick(1061)
+    assert_equal ["rusty_sword"], @configuration.locations["beach"].items.map(&:id)
+    refute join("Anna").last("error")
+  end
+
+  def test_restart_with_a_changed_world
+    anna = join("Anna")
+    command(anna, "go north")
+    bob = join("Bob")
+    command(bob, "get sword")
+    world = Marshal.load(Marshal.dump(WORLD))
+    world["items"]["lamp"] = { "name" => "Lamp", "type" => "weapon", "damage" => 0 }
+    world["locations"].delete("north_beach")
+    world["locations"]["beach"].merge!("to" => ["pit"], "items" => ["lamp", "rusty_sword", "rusty_sword"])
+    world["npcs"].delete("sailor")
+    world["npcs"]["parrot"]["location"] = "pit"
+    restart(world)
+
+    assert_equal "The beach", resume(anna, 1001).last("room")[:name]
+    back = resume(bob, 1001)
+    assert_equal ["Lamp", "Rusty old sword"], back.last("room")[:items]
+    command(back, "i")
+    assert_equal "You are carrying: Rusty old sword.", back.texts.last
+    assert_equal "pit", @configuration.npcs["parrot"].location.id
   end
 end

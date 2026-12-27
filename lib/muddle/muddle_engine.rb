@@ -1,3 +1,4 @@
+require "digest"
 require "logger"
 require "securerandom"
 require_relative "character/player"
@@ -38,7 +39,7 @@ class MuddleEngine
     @max_players = max_players
     @logger = logger
     @random = random
-    @players = {} # token => Player
+    @players = {} # id => Player
     @clients = {}.compare_by_identity # client => Player
   end
 
@@ -68,6 +69,41 @@ class MuddleEngine
     end
   end
 
+  # Everything that can change while playing, as plain hashes and strings.
+  def state
+    items = {}
+    @configuration.locations.each_value do |location|
+      location.items.each { |item| items[item.key] = { "location" => location.id } }
+    end
+    @players.each_value do |player|
+      player.inventory.each { |item| items[item.key] = { "player" => player.id } }
+    end
+    {
+      "players" => @players.transform_values { |p| { "name" => p.name, "location" => p.location.id } },
+      "npcs" => @configuration.npcs.transform_values { |npc| npc.location.id },
+      "items" => items,
+    }
+  end
+
+  # Puts a freshly configured world back in a saved state. The configuration
+  # may have changed since: whatever no longer exists is skipped, and anything
+  # new is left where the configuration puts it.
+  def restore(state, now)
+    state["players"].each do |id, saved|
+      location = @configuration.find_location(saved["location"]) || @configuration.start_location
+      player = Player.new(saved["name"], location, id)
+      player.disconnected_at = now # they get the usual time to reconnect
+      @players[id] = player
+    end
+    state["npcs"].each do |id, location_id|
+      npc = @configuration.npcs[id]
+      location = @configuration.find_location(location_id)
+      npc.location = location if npc && location
+    end
+    restore_items(state["items"])
+    @logger.info("restored the world with #{@players.length} player(s)")
+  end
+
   def shutdown
     @clients.each_key do |client|
       client.deliver(type: "message", style: "system", text: "The world is restarting. Hold on...")
@@ -76,6 +112,22 @@ class MuddleEngine
   end
 
   private
+
+  def restore_items(saved)
+    homes = @configuration.locations.values.flat_map { |l| l.items.map { |item| [item.key, [item, l]] } }.to_h
+    saved.each do |key, place|
+      item, home = homes[key]
+      next if item.nil?
+      target = @players[place["player"]]&.inventory || @configuration.find_location(place["location"])&.items
+      transfer(item, home.items, target) if target
+    end
+  end
+
+  # Players are known by a digest of their token, so that nobody can take over
+  # a player by reading the saved world.
+  def player_id(token)
+    Digest::SHA256.hexdigest(token.to_s)
+  end
 
   def join(client, name)
     name = name.to_s.scrub("").strip
@@ -87,18 +139,19 @@ class MuddleEngine
       return refuse(client, "full", "The world is full. Try again later.")
     end
 
-    player = Player.new(name, @configuration.start_location, SecureRandom.urlsafe_base64(24), client)
-    @players[player.token] = player
+    token = SecureRandom.urlsafe_base64(24)
+    player = Player.new(name, @configuration.start_location, player_id(token), client)
+    @players[player.id] = player
     @clients[client] = player
     @logger.info("player #{player} joined")
-    welcome(player)
+    welcome(player, token)
     tell("Welcome, #{player}. Type help to see what you can do.", player, style: "system")
     announce("#{player} appears.", player.location, except: player)
     look(player)
   end
 
   def resume(client, token)
-    player = @players[token]
+    player = @players[player_id(token)]
     if player.nil?
       return refuse(client, "unknown_session", "Your session has ended.")
     end
@@ -111,7 +164,7 @@ class MuddleEngine
     player.disconnected_at = nil
     @clients[client] = player
     @logger.info("player #{player} reconnected")
-    welcome(player)
+    welcome(player, token)
     look(player)
   end
 
@@ -119,8 +172,8 @@ class MuddleEngine
     client.deliver(type: "error", code: code, text: text)
   end
 
-  def welcome(player)
-    player.deliver(type: "welcome", name: player.name, token: player.token)
+  def welcome(player, token)
+    player.deliver(type: "welcome", name: player.name, token: token)
   end
 
   def name_taken?(name)
@@ -237,7 +290,7 @@ class MuddleEngine
   def remove(player, text)
     player.location.items.concat(player.inventory)
     player.inventory.clear
-    @players.delete(player.token)
+    @players.delete(player.id)
     @clients.delete(player.client)
     announce(text, player.location, except: player)
     @logger.info("player #{player} left")

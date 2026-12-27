@@ -23,6 +23,10 @@ COPY lib ./lib
 COPY public ./public
 # Mount another world over this file to play that instead.
 COPY config/muddle.yaml /etc/muddle/muddle.yaml
+# The saved world; mount a volume here to keep it.
+RUN install -d -o 10001 -g 10001 -m 700 /data
+ENV MUDDLE_STATE=/data/state.yaml
+VOLUME /data
 USER 10001:10001
 EXPOSE 8080
 CMD ["bin/muddle"]

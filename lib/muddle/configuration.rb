@@ -69,7 +69,9 @@ class Configuration
         target_items = location["items"]
         target_items.each do |target_item|
           if @items.key?(target_item)
-            items.push(@items[target_item].clone)
+            item = @items[target_item].clone
+            item.key = "#{id}/#{target_item}/#{items.count { |i| i.id == target_item } + 1}"
+            items.push(item)
           else
             raise UnknownItemError.new("unknown item #{target_item} in location #{id}")
           end

@@ -21,6 +21,7 @@ class MuddleServer
   MESSAGE_INTERVAL = 0.1
   MAX_FRAME_BYTES = 4096
   STALLED_SECONDS = 10
+  SAVE_SECONDS = 10
 
   PUBLIC_DIRECTORY = File.expand_path("../../public", __dir__)
   FILES = {
@@ -64,10 +65,11 @@ class MuddleServer
     Process.clock_gettime(Process::CLOCK_MONOTONIC)
   end
 
-  def initialize(engine, host: "0.0.0.0", port: 8080, silence_seconds: 60, logger: Logger.new($stdout))
+  def initialize(engine, host: "0.0.0.0", port: 8080, silence_seconds: 60, state_file: nil, logger: Logger.new($stdout))
     @engine = engine
     # Browsers answer pings by themselves, so a silent connection is a dead one.
     @silence_seconds = silence_seconds
+    @state_file = state_file
     @url = "http://#{host}:#{port}"
     @logger = logger
     @inbox = Thread::Queue.new
@@ -91,12 +93,16 @@ class MuddleServer
 
   # Starts the game loop and the web server in the background.
   def start(parent)
+    if (state = @state_file&.load)
+      @engine.restore(state, self.class.now)
+    end
     endpoint = Async::HTTP::Endpoint.parse(@url, protocol: Async::HTTP::Protocol::HTTP11)
     bound = endpoint.bound
     @last_tick = self.class.now
     @serving = parent.async do |task|
       task.async { run_game_loop }
       task.async { loop { @inbox.push([:tick]); sleep(TICK_SECONDS) } }
+      task.async { loop { sleep(SAVE_SECONDS); @inbox.push([:save]) } } if @state_file
       Async::HTTP::Server.new(method(:call), bound, protocol: endpoint.protocol, scheme: endpoint.scheme).run
       @logger.info("listening on #{@url}")
       task.children.each(&:wait)
@@ -150,6 +156,8 @@ class MuddleServer
         when :shutdown
           @engine.shutdown
           @sessions.each_key(&:close) # those who hadn't joined yet
+          save
+        when :save then save
         when :tick
           @engine.tick(now)
           @last_tick = now
@@ -159,6 +167,10 @@ class MuddleServer
         @logger.error("#{action} failed: #{e.full_message(highlight: false)}")
       end
     end
+  end
+
+  def save
+    @state_file&.save(@engine.state)
   end
 
   # Handles one browser. The session is over as soon as reading, writing or

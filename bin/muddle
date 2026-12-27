@@ -11,9 +11,11 @@ configuration = Configuration.new(logger: logger)
 configuration.parse(ENV.fetch("MUDDLE_CONFIG", "/etc/muddle/muddle.yaml"))
 
 engine = MuddleEngine.new(configuration, max_players: Integer(ENV.fetch("MUDDLE_MAX_PLAYERS", "100")), logger: logger)
+state_path = ENV.fetch("MUDDLE_STATE", "")
 MuddleServer.new(
   engine,
   host: ENV.fetch("MUDDLE_HOST", "0.0.0.0"),
   port: Integer(ENV.fetch("PORT", "8080")),
+  state_file: (StateFile.new(state_path) unless state_path.empty?),
   logger: logger,
 ).run
