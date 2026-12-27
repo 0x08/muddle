@@ -267,6 +267,29 @@ class LobbyTest < Minitest::Test
     assert_equal ["rusty_sword"], @configuration.locations["beach"].items.map(&:id)
   end
 
+  def change_password(client, current, new, now: 0) = send_message(client, "password", now: now, current: current, new: new)
+
+  def test_change_password
+    anna = register("Anna")
+    @lobby.accounts_changed?
+    assert_equal "wrong_password", change_password(anna, "wrong guess", "brand new one").error
+    ["short", nil, "x" * 201].each { |p| assert_equal "invalid_password", change_password(anna, PASSWORD, p).error }
+    refute @lobby.accounts_changed?
+    assert change_password(anna, PASSWORD, "brand new one").last("password_changed")
+    assert @lobby.accounts_changed?
+    refute anna.closed?
+    restart
+    assert_equal "login_failed", log_in("Anna").error
+    refute log_in("Anna", "brand new one").error
+  end
+
+  def test_guessing_the_current_password_locks_the_account_too
+    anna = register("Anna")
+    5.times { change_password(anna, "wrong guess", "brand new one") }
+    assert_equal "locked", change_password(anna, PASSWORD, "brand new one").error
+    refute change_password(anna, PASSWORD, "brand new one", now: 61).error
+  end
+
   def test_restart_with_copies_of_items
     world = Marshal.load(Marshal.dump(WORLD))
     world["items"]["rusty_sword"]["respawn"] = 100

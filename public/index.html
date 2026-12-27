@@ -38,7 +38,20 @@
         <button class="primary">Create</button>
       </div>
     </form>
-    <p id="menu-footer">Logged in as <span id="account-name"></span>. <button id="logout" type="button" class="link">Log out</button></p>
+    <form id="password-form" hidden>
+      <input id="password-account" autocomplete="username" readonly hidden>
+      <label for="current">Current password</label>
+      <input id="current" type="password" autocomplete="current-password" maxlength="200" required>
+      <label for="new">New password</label>
+      <input id="new" type="password" autocomplete="new-password" maxlength="200" required>
+      <label for="new-repeat">New password again</label>
+      <input id="new-repeat" type="password" autocomplete="new-password" maxlength="200" required>
+      <div class="row actions">
+        <button class="primary">Change password</button>
+        <button id="password-cancel" type="button">Cancel</button>
+      </div>
+    </form>
+    <p id="menu-footer">Logged in as <span id="account-name"></span>. <button id="password-open" type="button" class="link">Change password</button> <button id="logout" type="button" class="link">Log out</button></p>
   </main>
 
   <main id="game" hidden>

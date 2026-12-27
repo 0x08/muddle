@@ -32,8 +32,9 @@ function show(name) {
   first.focus();
 }
 
-function setStatus(text) {
+function setStatus(text, good = false) {
   $("status").textContent = text;
+  $("status").className = good ? "good" : "";
 }
 
 function setBusy(busy) {
@@ -54,9 +55,17 @@ function showMenu(menu) {
   $("characters").replaceChildren(...menu.characters.map(characterRow));
   $("create-form").hidden = menu.full;
   $("character").value = "";
+  showPasswordForm(false);
   show("menu");
   const play = $("characters").querySelector("button");
   if (play) play.focus();
+}
+
+function showPasswordForm(visible) {
+  $("password-form").reset();
+  $("password-account").value = $("account-name").textContent;
+  $("password-form").hidden = !visible;
+  $("password-open").hidden = visible;
 }
 
 function characterRow(character) {
@@ -222,6 +231,11 @@ function receive(event) {
     case "message":
       printLine(event.text, event.style);
       break;
+    case "password_changed":
+      showPasswordForm(false);
+      $("password-open").focus();
+      setStatus(event.text, true);
+      break;
     case "error":
       if (event.code === "unknown_session") endSession(event.text);
       else setStatus(event.text);
@@ -259,6 +273,27 @@ $("login-switch").addEventListener("click", () => {
 $("create-form").addEventListener("submit", (event) => {
   event.preventDefault();
   request({ type: "create", name: $("character").value.trim() });
+});
+
+$("password-open").addEventListener("click", () => {
+  setStatus("");
+  showPasswordForm(true);
+  $("current").focus();
+});
+
+$("password-cancel").addEventListener("click", () => {
+  setStatus("");
+  showPasswordForm(false);
+  $("password-open").focus();
+});
+
+$("password-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if ($("new").value !== $("new-repeat").value) {
+    setStatus("The two new passwords are different.");
+    return;
+  }
+  request({ type: "password", current: $("current").value, new: $("new").value });
 });
 
 $("logout").addEventListener("click", () => request({ type: "logout" }));

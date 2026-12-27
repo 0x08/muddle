@@ -37,13 +37,14 @@ class Lobby
   end
 
   def receive(client, message, now)
+    return if @waiting.key?(client)
     account = @clients[client]
     if account.nil?
       receive_from_stranger(client, message, now)
     elsif in_game?(account)
       command(account, message["text"]) if message["type"] == "command"
     else
-      receive_in_menu(account, message)
+      receive_in_menu(account, message, now)
     end
   end
 
@@ -97,7 +98,6 @@ class Lobby
   # Accounts
 
   def receive_from_stranger(client, message, now)
-    return if @waiting.key?(client)
     case message["type"]
     when "register" then register(client, message["account"], message["password"], now)
     when "login" then log_in(client, message["account"], message["password"], now)
@@ -111,7 +111,7 @@ class Lobby
     if !name.match?(NAME_PATTERN)
       return refuse(client, "invalid_name", "An account name needs #{NAME_RULES}.")
     elsif !PASSWORD_LENGTH.cover?(password.length)
-      return refuse(client, "invalid_password", "A password needs at least #{PASSWORD_LENGTH.min} characters (and at most #{PASSWORD_LENGTH.max}).")
+      return refuse_new_password(client)
     elsif find_account(name)
       return refuse_taken_account(client)
     end
@@ -132,9 +132,7 @@ class Lobby
     account = find_account(clean(name))
     password = clean(password)
     return refuse_login(client) if account.nil? || password.length > PASSWORD_LENGTH.max
-    if account.locked_until && now < account.locked_until
-      return refuse(client, "locked", "Too many failed attempts. Try again in a minute.")
-    end
+    return refuse_locked(client) if locked?(account, now)
 
     work = -> { @passwords.matches?(password, account.password_hash) ? :correct : :wrong }
     process(client, work) do |result|
@@ -166,6 +164,34 @@ class Lobby
       next refuse(client, "busy", "The server is too busy. Try again in a moment.") if result.nil?
       yield result
     end
+  end
+
+  def change_password(account, current, new, now)
+    client = account.client
+    current = clean(current)
+    new = clean(new)
+    return refuse_new_password(client) unless PASSWORD_LENGTH.cover?(new.length)
+    return refuse_locked(client) if locked?(account, now)
+
+    work = -> do
+      next :wrong if current.length > PASSWORD_LENGTH.max || !@passwords.matches?(current, account.password_hash)
+      @passwords.create(new)
+    end
+    process(client, work) do |result|
+      if result == :wrong
+        count_failure(account, now)
+        next refuse(client, "wrong_password", "Your current password isn't right.")
+      end
+      account.failed_logins = 0
+      account.password_hash = result
+      @accounts_changed = true
+      @logger.info("account #{account.name} changed its password")
+      client.deliver(type: "password_changed", text: "Your password is changed.")
+    end
+  end
+
+  def locked?(account, now)
+    account.locked_until && now < account.locked_until
   end
 
   def count_failure(account, now)
@@ -200,13 +226,14 @@ class Lobby
 
   # The menu, in which people choose a character
 
-  def receive_in_menu(account, message)
+  def receive_in_menu(account, message, now)
     case message["type"]
     when "create" then create_character(account, message["name"])
     when "rename" then rename_character(account, message["name"], message["to"])
     when "play"
       character = account.find_character(message["name"])
       play(account, character) if character
+    when "password" then change_password(account, message["current"], message["new"], now)
     when "logout" then log_out(account)
     end
   end
@@ -345,6 +372,14 @@ class Lobby
 
   def refuse_login(client)
     refuse(client, "login_failed", "That account name and password don't match.")
+  end
+
+  def refuse_locked(client)
+    refuse(client, "locked", "Too many failed attempts. Try again in a minute.")
+  end
+
+  def refuse_new_password(client)
+    refuse(client, "invalid_password", "A password needs at least #{PASSWORD_LENGTH.min} characters (and at most #{PASSWORD_LENGTH.max}).")
   end
 
   def refuse_taken_account(client)

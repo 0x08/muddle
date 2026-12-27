@@ -42,6 +42,7 @@ People create an account the first time they connect. An account has up to 5
 characters, of which one can play at a time; logging in somewhere else ends the
 earlier connection. Characters keep their belongings and their place in the
 world, and can be renamed from the menu (type `quit` to get there).
+The menu is also where people change their password.
 
 ## The saved world
 

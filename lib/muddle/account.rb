@@ -1,7 +1,8 @@
 # Somebody who can log in. An account owns characters, of which at most one is
 # in the world at any time.
 class Account
-  attr_reader :name, :password_hash, :characters
+  attr_reader :name, :characters
+  attr_accessor :password_hash
   # The connected client, or nil while nobody is connected.
   attr_accessor :client, :disconnected_at
   # Digest of the token with which a browser can reconnect without a password.

@@ -24,6 +24,7 @@ body {
 }
 
 #status { margin: 0; padding: 1rem 1rem 0; color: var(--error); }
+#status.good { color: var(--text); }
 #status:empty { display: none; }
 
 .page { padding: 1rem; overflow-y: auto; }
@@ -59,6 +60,7 @@ body {
 
 .row { display: flex; gap: 1ch; }
 .row input { flex: 1; min-width: 0; }
+.row.actions { margin-top: 1rem; }
 #characters { margin: 0; padding: 0; list-style: none; }
 #characters li { max-width: 60ch; padding: .75rem 0; border-bottom: 1px solid #333a3e; }
 #characters .row { align-items: center; margin: 0; max-width: none; }
