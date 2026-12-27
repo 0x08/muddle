@@ -1,4 +1,4 @@
-# Change muddle.example.org (twice) to your own domain name.
+# To run your own, change muddle.ultraworld.be (twice) to your domain name.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -9,10 +9,10 @@ metadata:
 spec:
   ingressClassName: traefik
   tls:
-    - hosts: [muddle.example.org]
+    - hosts: [muddle.ultraworld.be]
       secretName: muddle-tls
   rules:
-    - host: muddle.example.org
+    - host: muddle.ultraworld.be
       http:
         paths:
           - path: /

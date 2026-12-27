@@ -229,13 +229,13 @@ Traefik. The domain name must point to the server, with ports 80 and 443 open.
 
 1. Once per cluster: install [cert-manager](https://cert-manager.io) for the
    certificates, unless you already have it, and let Traefik see the addresses
-   of visitors. First put your email address in `k8s/cluster/letsencrypt.yaml`.
+   of visitors. First put your own email address in `k8s/cluster/letsencrypt.yaml`.
 
        kubectl apply -f https://github.com/cert-manager/cert-manager/releases/latest/download/cert-manager.yaml
        kubectl -n cert-manager rollout status deploy/cert-manager-webhook
        kubectl apply -f k8s/cluster
 
-2. Put your domain name in `k8s/ingress.yaml` (twice), and then:
+2. Put your own domain name in `k8s/ingress.yaml` (twice), and then:
 
        kubectl apply -k k8s
 

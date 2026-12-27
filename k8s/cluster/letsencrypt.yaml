@@ -1,4 +1,4 @@
-# Lets cert-manager get certificates from Let's Encrypt. Change the address:
+# Lets cert-manager get certificates from Let's Encrypt. To run your own, change the address:
 # that's where they write to when something is wrong with a certificate.
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
@@ -7,7 +7,7 @@ metadata:
 spec:
   acme:
     server: https://acme-v02.api.letsencrypt.org/directory
-    email: you@example.org
+    email: ben@ultraworld.be
     privateKeySecretRef:
       name: letsencrypt
     solvers:
