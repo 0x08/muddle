@@ -170,7 +170,7 @@ class LobbyTest < Minitest::Test
       @lobby.tick(away)
       anna = resume(anna, now: away)
       command(anna, "i")
-      assert_equal "You are carrying: Rusty old sword.", anna.texts.last
+      assert_equal "You are carrying:\n• Rusty old sword", anna.texts.last
     end
     assert_equal 1, bob.texts.count("Anna fades away.")
   end
@@ -236,7 +236,7 @@ class LobbyTest < Minitest::Test
     anna = resume(anna, now: 1001)
     assert_equal "North beach", anna.last("room")[:name]
     command(anna, "i")
-    assert_equal "You are carrying: Rusty old sword.", anna.texts.last
+    assert_equal "You are carrying:\n• Rusty old sword", anna.texts.last
     command(anna, "who")
     assert_equal "Playing now: Null.", anna.texts.last
     assert_equal ["Bob"], resume(bob, now: 1001).menu
@@ -256,7 +256,7 @@ class LobbyTest < Minitest::Test
     assert_equal "The beach", anna.last("room")[:name]
     assert_equal ["Lamp", "Rusty old sword"], anna.last("room")[:items]
     command(anna, "i")
-    assert_equal "You are carrying: Rusty old sword.", anna.texts.last
+    assert_equal "You are carrying:\n• Rusty old sword", anna.texts.last
   end
 
   def test_restoring_older_or_trimmed_files
@@ -306,12 +306,12 @@ class LobbyTest < Minitest::Test
     anna = resume(anna, now: 1000)
     assert_equal ["Rusty old sword"], anna.last("room")[:items]
     command(anna, "i")
-    assert_equal "You are carrying: Rusty old sword.", anna.texts.last
+    assert_equal "You are carrying:\n• Rusty old sword", anna.texts.last
     assert_equal ["rusty_sword"], @configuration.locations["beach"].items.map(&:id)
 
     restart # unique again: nobody loses anything
     command(anna = resume(anna, now: 1000), "i")
-    assert_equal "You are carrying: Rusty old sword.", anna.texts.last
+    assert_equal "You are carrying:\n• Rusty old sword", anna.texts.last
   end
 
   def test_health_survives_a_restart

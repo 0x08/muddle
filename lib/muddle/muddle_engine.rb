@@ -274,7 +274,7 @@ class MuddleEngine
 
   def inventory(player, _argument)
     return tell("You aren't carrying anything.", player) if player.inventory.empty?
-    tell("You are carrying: #{player.inventory.join(", ")}.", player)
+    tell(["You are carrying:", *player.inventory].join("\n• "), player)
   end
 
   def say(player, argument)
