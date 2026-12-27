@@ -24,7 +24,7 @@ body {
 }
 
 #logo {
-  align-self: flex-end;
+  align-self: flex-start;
   margin: .5rem 1rem;
   color: var(--accent);
   font: 700 8px/1.2 "DejaVu Sans Mono", Menlo, Consolas, monospace;
@@ -32,7 +32,7 @@ body {
 
 /* Next to the console if there's room, or else above it. */
 @media (min-width: 1200px) {
-  #logo { position: fixed; top: 1rem; right: 1rem; margin: 0; font-size: 10px; }
+  #logo { position: fixed; top: 1rem; left: 1rem; margin: 0; font-size: 10px; }
 }
 
 #status { margin: 0; padding: 1rem 1rem 0; color: var(--error); }
