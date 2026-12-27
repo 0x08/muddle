@@ -46,6 +46,10 @@ class Configuration
       else
         raise "unknown item type #{item["type"]}"
       end
+      i.respawn = item["respawn"]
+      unless i.respawn.nil? || (i.respawn.is_a?(Numeric) && i.respawn.positive?)
+        raise "respawn of item #{id} must be a number of seconds"
+      end
       @logger.info("configured item: #{i}")
       @items[id] = i
     end

@@ -266,4 +266,28 @@ class LobbyTest < Minitest::Test
     @lobby.restore({}, 0)
     assert_equal ["rusty_sword"], @configuration.locations["beach"].items.map(&:id)
   end
+
+  def test_restart_with_copies_of_items
+    world = Marshal.load(Marshal.dump(WORLD))
+    world["items"]["rusty_sword"]["respawn"] = 100
+    anna = join("Anna")
+    command(anna, "get sword")
+    restart(world) # it was unique until now
+    anna = resume(anna, now: 1000)
+    [1000, 1100].each { |now| @lobby.tick(now) }
+    command(anna, "get sword")
+    command(anna, "go north")
+    command(anna, "drop sword")
+    before = restart(world)
+    assert_equal 2, before["items"].size
+    anna = resume(anna, now: 1000)
+    assert_equal ["Rusty old sword"], anna.last("room")[:items]
+    command(anna, "i")
+    assert_equal "You are carrying: Rusty old sword.", anna.texts.last
+    assert_equal ["rusty_sword"], @configuration.locations["beach"].items.map(&:id)
+
+    restart # unique again: nobody loses anything
+    command(anna = resume(anna, now: 1000), "i")
+    assert_equal "You are carrying: Rusty old sword.", anna.texts.last
+  end
 end

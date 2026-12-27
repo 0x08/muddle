@@ -79,7 +79,7 @@ class Lobby
     world = @engine.state
     accounts = @accounts.values.to_h do |account|
       account.characters.each do |character|
-        character.inventory.each { |item| world["items"][item.key] = { "character" => character.id } }
+        character.inventory.each { |item| world["items"][item.key] = @engine.item_state(item, "character" => character.id) }
       end
       [account.name, account_state(account)]
     end

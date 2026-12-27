@@ -30,6 +30,12 @@ The world is a YAML file with `locations`, `items` and `npcs`; see
 `config/muddle.yaml`. New players appear in the location named by the optional
 `start` key, or else in the first one.
 
+### Items that come back
+
+An item with `respawn: 300` reappears in its place 300 seconds after somebody
+takes it. Taken ones that are left lying around disappear after the same time.
+Without `respawn` an item is unique: whoever has it, keeps it.
+
 ## Accounts
 
 People create an account the first time they connect. An account has up to 5

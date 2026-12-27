@@ -1,4 +1,5 @@
 require "logger"
+require "securerandom"
 require_relative "character/player"
 
 # The game itself. It knows nothing about accounts (see Lobby) or networking: a
@@ -11,7 +12,13 @@ class MuddleEngine
   MAX_COMMAND_LENGTH = 500
   # How long a disconnected player stays in the world, waiting to reconnect.
   LINGER_SECONDS = 60
+  MAX_CARRIED = 10
   ROAM_SECONDS = 5.0..20.0
+
+  # The place where an item reappears, with the item to copy.
+  Home = Struct.new(:item, :location, :refill_at) do
+    def empty? = location.items.none? { |i| i.key == item.key }
+  end
 
   HELP = <<~TEXT.freeze
     look (l): look around
@@ -37,6 +44,9 @@ class MuddleEngine
     @max_players = max_players
     @logger = logger
     @random = random
+    @homes = configuration.locations.each_value.flat_map do |location|
+      location.items.select(&:respawn).map { |item| Home.new(item.clone, location) }
+    end
     @players = {} # id => Player, for everyone who is in the world
   end
 
@@ -90,6 +100,8 @@ class MuddleEngine
   # Move the world forward; called regularly by the game loop.
   def tick(now)
     @configuration.npcs.each_value { |npc| roam(npc, now) }
+    @homes.each { |home| refill(home, now) }
+    @configuration.locations.each_value { |location| clear_away(location, now) }
     @players.values.each do |player|
       next if player.client || now - player.disconnected_at < LINGER_SECONDS
       leave(player)
@@ -117,9 +129,13 @@ class MuddleEngine
   # somebody carries aren't included.
   def state
     items = @configuration.locations.each_value.flat_map do |location|
-      location.items.map { |item| [item.key, { "location" => location.id }] }
+      location.items.map { |item| [item.key, item_state(item, "location" => location.id)] }
     end
     { "npcs" => @configuration.npcs.transform_values { |npc| npc.location.id }, "items" => items.to_h }
+  end
+
+  def item_state(item, place)
+    copy?(item) ? place.merge("copy_of" => item.id) : place
   end
 
   # Puts a freshly configured world back in a saved state. The configuration
@@ -146,9 +162,47 @@ class MuddleEngine
     homes = @configuration.locations.values.flat_map { |l| l.items.map { |item| [item.key, [item, l]] } }.to_h
     saved.each do |key, place|
       item, home = homes[key]
-      next if item.nil?
       target = characters[place["character"]]&.inventory || find_location(place["location"])&.items
-      transfer(item, home.items, target) if target
+      next if target.nil?
+      if item
+        transfer(item, home.items, target)
+        detach(item) unless target.equal?(home.items)
+      elsif (original = @configuration.items[place["copy_of"]])
+        copy = original.clone
+        copy.key = key
+        target.push(copy)
+      end
+    end
+  end
+
+  # An item that reappears becomes a copy with its own key once it's taken, so
+  # that its key is free for the next one.
+  def detach(item)
+    item.expires_at = nil
+    item.key = "#{item.key}/#{SecureRandom.hex(8)}" if item.respawn && !copy?(item)
+  end
+
+  # Keys are "location/item/number", with one more part for copies.
+  def copy?(item)
+    item.key.count("/") > 2
+  end
+
+  def refill(home, now)
+    return home.refill_at = nil unless home.empty?
+    home.refill_at ||= now + home.item.respawn
+    return if now < home.refill_at
+    home.refill_at = nil
+    home.location.items.push(home.item.clone)
+    announce("Something catches your eye: #{home.item}.", home.location)
+  end
+
+  # Copies that nobody picks up disappear, or the world would fill up with them.
+  def clear_away(location, now)
+    location.items.select { |item| item.respawn && copy?(item) }.each do |item|
+      item.expires_at ||= now + item.respawn
+      next if now < item.expires_at
+      location.items.delete_if { |i| i.equal?(item) }
+      announce("#{item} is gone.", location)
     end
   end
 
@@ -179,7 +233,9 @@ class MuddleEngine
     return tell("Get what?", player) if argument.empty?
     item = find(player.location.items, argument)
     return tell("You don't see that here.", player) if item.nil?
+    return tell("You can't carry any more.", player) if player.inventory.size >= MAX_CARRIED
     transfer(item, player.location.items, player.inventory)
+    detach(item)
     tell("You pick up: #{item}.", player)
     announce("#{player} picks up: #{item}.", player.location, except: player)
   end
@@ -293,7 +349,7 @@ class MuddleEngine
     player.deliver(type: "message", style: style, text: text)
   end
 
-  def announce(text, location, except:, style: "event")
+  def announce(text, location, except: nil, style: "event")
     @players.each_value do |player|
       tell(text, player, style: style) if player.location.equal?(location) && !player.equal?(except)
     end

@@ -3,6 +3,11 @@ class Item
   # Tells apart items of the same kind, e.g. "beach/rusty_sword/1" for the first
   # sword that the configuration puts on the beach. Used to save the world.
   attr_accessor :key
+  # After how many seconds a new one appears when this one is taken; nil if it
+  # is unique. Ones left lying around disappear after the same time.
+  attr_accessor :respawn
+  # When this one disappears; managed by the engine.
+  attr_accessor :expires_at
 
   def initialize(id, name, description)
     @id = id

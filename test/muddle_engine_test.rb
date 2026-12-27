@@ -153,4 +153,72 @@ class MuddleEngineTest < Minitest::Test
     assert_operator moved["parrot"], :>=, 4
     assert_equal 0, moved["prisoner"]
   end
+
+  def with_respawn(seconds)
+    world = Marshal.load(Marshal.dump(WORLD))
+    world["items"]["rusty_sword"]["respawn"] = seconds
+    @configuration = Configuration.new(logger: Logger.new(nil))
+    @configuration.parse_dict(world)
+    @engine = MuddleEngine.new(@configuration, logger: Logger.new(nil))
+  end
+
+  def test_items_reappear
+    with_respawn(100)
+    beach = @configuration.locations["beach"]
+    anna = join("Anna")
+    @engine.tick(0)
+    @engine.tick(500)
+    assert_equal 1, beach.items.size
+    command(anna, "get sword")
+    @engine.tick(500)
+    @engine.tick(599)
+    assert_empty beach.items
+    @engine.tick(600)
+    assert_equal 1, beach.items.size
+    assert_includes anna.texts, "Something catches your eye: Rusty old sword."
+    command(anna, "get sword")
+    command(anna, "i")
+    assert_equal "You are carrying: Rusty old sword, Rusty old sword.", anna.texts.last
+  end
+
+  def test_copies_left_behind_disappear
+    with_respawn(100)
+    anna = join("Anna")
+    command(anna, "get sword")
+    @engine.tick(0)
+    command(anna, "go north")
+    command(anna, "drop sword")
+    @engine.tick(50)
+    command(anna, "get sword") # picking it up again resets the clock
+    command(anna, "drop sword")
+    @engine.tick(100)
+    @engine.tick(199)
+    assert_equal 1, @configuration.locations["north_beach"].items.size
+    @engine.tick(200)
+    assert_empty @configuration.locations["north_beach"].items
+    assert_includes anna.texts, "Rusty old sword is gone."
+    assert_equal 1, @configuration.locations["beach"].items.size
+  end
+
+  def test_unique_items_stay_where_they_are
+    anna = join("Anna")
+    command(anna, "get sword")
+    @engine.tick(0)
+    @engine.tick(1_000_000)
+    assert_empty @configuration.locations["beach"].items
+    command(anna, "drop sword")
+    @engine.tick(9_000_000)
+    assert_equal 1, @configuration.locations["beach"].items.size
+  end
+
+  def test_nobody_can_carry_everything
+    with_respawn(1)
+    anna = join("Anna")
+    (0..40).each do |now|
+      @engine.tick(now)
+      command(anna, "get sword")
+    end
+    assert_equal MuddleEngine::MAX_CARRIED, @players[anna].inventory.size
+    assert_equal "You can't carry any more.", anna.texts.last
+  end
 end

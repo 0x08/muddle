@@ -182,4 +182,11 @@ class ConfigurationTest < Minitest::Test
     Configuration.new.parse_dict(config)
     assert_raises(UnknownLocationError) { Configuration.new.parse_dict(config.merge("start" => "nowhere")) }
   end
+
+  def test_invalid_respawn
+    ["soon", 0, -5].each do |respawn|
+      config = { "items" => { "item" => { "name" => "name", "type" => "weapon", "respawn" => respawn } } }
+      assert_raises(RuntimeError) { Configuration.new.parse_dict(config) }
+    end
+  end
 end
