@@ -222,12 +222,40 @@ To go back to one of them:
     docker compose run --rm muddle cp /data/backups/2026-12-27T093000.yaml /data/state.yaml
     docker compose start
 
-## Running it in a cluster
+## Running it on k3s
 
-- Run exactly **one replica** with the `Recreate` strategy: a second one would
-  be a separate world overwriting the same file.
-- Mount a persistent volume on `/data`, with `fsGroup: 10001`.
-- `GET /healthz` works as liveness and readiness probe.
-- The container runs as a non-root user and only writes to `/data`.
-- Put HTTPS in front with an ingress that allows WebSockets on `/ws`, and set
-  `MUDDLE_BEHIND_PROXY`. Without HTTPS, passwords cross the network in plain text.
+`k8s` has everything for a server with [k3s](https://k3s.io), which comes with
+Traefik. The domain name must point to the server, with ports 80 and 443 open.
+
+1. Once per cluster: install [cert-manager](https://cert-manager.io) for the
+   certificates, unless you already have it, and let Traefik see the addresses
+   of visitors. First put your email address in `k8s/cluster/letsencrypt.yaml`.
+
+       kubectl apply -f https://github.com/cert-manager/cert-manager/releases/latest/download/cert-manager.yaml
+       kubectl -n cert-manager rollout status deploy/cert-manager-webhook
+       kubectl apply -f k8s/cluster
+
+2. Put your domain name in `k8s/ingress.yaml` (twice), and then:
+
+       kubectl apply -k k8s
+
+GitHub builds the image after every push to `master` that passes the tests. To
+update to the latest one, which takes the game down for a few seconds:
+
+    kubectl -n muddle rollout restart deploy/muddle
+
+The commands from above are slightly different here:
+
+    kubectl -n muddle exec deploy/muddle -- bin/muddle-admin reset-password Anna
+    kubectl -n muddle exec deploy/muddle -- tar c -C /data backups > backups.tar
+
+To go back to a backup, stop the game, copy the backup on the server itself, and
+start the game again:
+
+    kubectl -n muddle scale deploy/muddle --replicas=0
+    sudo sh -c 'cd /var/lib/rancher/k3s/storage/*_muddle_data && ls backups'
+    sudo sh -c 'cd /var/lib/rancher/k3s/storage/*_muddle_data && cp backups/2026-12-27T093000.yaml state.yaml'
+    kubectl -n muddle scale deploy/muddle --replicas=1
+
+Never run more than one replica: a second one would be a separate world that
+overwrites the same file.

@@ -1,0 +1,15 @@
+# Lets the Traefik of k3s see where visitors come from. Without this, everyone
+# seems to have the same address and shares one limit on new accounts.
+#
+# This is for the whole cluster. If you already have a HelmChartConfig for
+# Traefik, add the values to that one instead.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    service:
+      spec:
+        externalTrafficPolicy: Local

@@ -1,0 +1,14 @@
+# kubectl apply -k k8s
+#
+# "kubectl delete -k k8s" also deletes the volume with all accounts!
+namespace: muddle
+resources:
+  - namespace.yaml
+  - volume.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+images:
+  - name: muddle
+    newName: ghcr.io/0x08/muddle
+    newTag: latest

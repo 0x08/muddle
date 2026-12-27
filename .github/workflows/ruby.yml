@@ -19,8 +19,19 @@ jobs:
         bundler-cache: true
     - run: bundle exec rake
 
+  # Published as ghcr.io/0x08/muddle, but only from master and if the tests pass.
   image:
+    needs: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
     steps:
     - uses: actions/checkout@v5
-    - run: docker build -t muddle .
+    - run: docker build -t "$IMAGE:latest" -t "$IMAGE:${{ github.sha }}" .
+    - if: github.event_name == 'push'
+      run: |
+        echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        docker push --all-tags "$IMAGE"
