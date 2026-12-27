@@ -176,8 +176,8 @@ class MuddleServerTest < Minitest::Test
           assert receive_until(connection) { |e| e["type"] == "menu" }
         end
         refute_includes File.read(path), password
-        assert_equal "There is no account with that name.", AdminSocket.request("#{path}.sock", action: "reset-password", account: "x")["error"]
-        assert_equal "Unknown request.", AdminSocket.request("#{path}.sock", action: "explode")["error"]
+        assert_equal "There is no account with that name.", AdminSocket.request("#{path}.sock", action: "block", argument: "x")["error"]
+        assert_equal "Unknown action.", AdminSocket.request("#{path}.sock", action: "explode")["error"]
         assert_raises(EOFError) { AdminSocket.request("#{path}.sock", "x" * 2000) }
       end
       refute File.exist?("#{path}.sock")

@@ -416,24 +416,107 @@ class LobbyTest < Minitest::Test
     assert_empty log_in("Anna").menu
   end
 
+  def admin(action, argument = nil)
+    result = nil
+    @lobby.administer({ "action" => action, "argument" => argument }, 0) { |r| result = r }
+    result
+  end
+
   def test_reset_password
     anna = join("Anna")
     5.times { log_in("Anna", "wrong password") }
     assert_equal "locked", log_in("Anna").error
     @lobby.accounts_changed?
-    result = nil
-    @lobby.reset_password("anna", 0) { |*r| result = r }
-    name, password = result
-    assert_equal "Anna", name
-    assert_operator password.length, :>=, 12
+    password = admin("reset-password", "anna")[:text][/password of Anna is: (\w{12})$/, 1]
     assert @lobby.accounts_changed?
     assert anna.closed?
     assert_equal "unknown_session", resume(anna).error
     assert_equal "login_failed", log_in("Anna").error
     assert_equal ["Anna"], log_in("Anna", password).menu
-    [nil, "Nobody", 5].each do |unknown|
-      @lobby.reset_password(unknown, 0) { |*r| result = r }
-      assert_equal [nil, "There is no account with that name."], result
+  end
+
+  def test_admin_mistakes
+    join("Anna")
+    %w[reset-password block unblock delete].product([nil, "Nobody", 5]).each do |action, name|
+      assert_equal({ error: "There is no account with that name." }, admin(action, name))
     end
+    assert_equal({ error: "Anna isn't blocked." }, admin("unblock", "Anna"))
+    assert_equal({ error: "There is no bug with that number." }, admin("close-bug", "1"))
+    assert_equal({ error: "Unknown action." }, admin("explode"))
+  end
+
+  def test_block
+    anna = join("Anna")
+    bob = join("Bob")
+    admin("block", "anna")
+    assert anna.closed?
+    assert_includes bob.texts, "Anna fades away."
+    assert_equal "blocked", log_in("Anna").error
+    assert_equal "login_failed", log_in("Anna", "wrong password").error # strangers don't need to know
+    assert_equal "unknown_session", resume(anna).error
+    restart
+    assert_equal "blocked", log_in("Anna").error
+    assert_match(/^Anna \[blocked\]: Anna \(last played/, admin("accounts")[:text])
+    admin("unblock", "Anna")
+    assert_equal ["Anna"], log_in("Anna").menu
+  end
+
+  def test_delete
+    world = Marshal.load(Marshal.dump(WORLD)) # with a unique sword
+    start(world)
+    anna = join("Anna")
+    command(anna, "get sword")
+    assert_equal({ text: "Anna is deleted, with Anna." }, admin("delete", "Anna"))
+    assert anna.closed?
+    assert_equal "login_failed", log_in("Anna").error
+    bob = join("Bob")
+    assert_equal ["Rusty old sword"], bob.last("room")[:items]
+    assert_equal "Bob", @lobby.state["accounts"].keys.join
+    assert_empty register("Anna").menu
+  end
+
+  def test_blocked_or_deleted_while_logging_in
+    %w[block delete].zip(%w[blocked login_failed]).each do |action, error|
+      start(WORLD)
+      register("Anna")
+      jobs = []
+      @lobby.background = ->(work, &done) { jobs << -> { done.call(work.call) } }
+      client = log_in("Anna")
+      admin(action, "Anna")
+      jobs.each(&:call)
+      assert_equal error, client.error
+      assert_equal 0, @lobby.statistics[:online]
+    end
+  end
+
+  def test_accounts
+    assert_equal "There are no accounts yet.", admin("accounts")[:text]
+    register("Lurker")
+    join("Anna")
+    assert_equal "Anna: Anna (playing now)\nLurker: no characters (never played)", admin("accounts")[:text]
+  end
+
+  def test_bugs
+    assert_equal "Nobody has reported any bugs.", admin("bugs")[:text]
+    anna = join("Anna")
+    command(anna, "bug")
+    assert_match(/What's wrong/, anna.texts.last)
+    command(anna, "BUG the parrot  is rude\e[31m")
+    assert_match(/Thank you/, anna.texts.last)
+    command(join("Bob"), "bug more parrots")
+    restart
+    text = admin("bugs")[:text]
+    assert_match(/\A#1 \d{4}-\d\d-\d\d \d\d:\d\d UTC, in beach \(Anna, account Anna\)\n    the parrot  is rude \[31m\n#2 .*Bob/, text)
+    assert_equal({ text: "Closed #1: the parrot  is rude [31m" }, admin("close-bug", "#1"))
+    refute_match(/#1 /, admin("bugs")[:text])
+    admin("delete", "Bob")
+    assert_match(/Bob, account deleted/, admin("bugs")[:text])
+  end
+
+  def test_too_many_bugs
+    anna = join("Anna")
+    6.times { |i| command(anna, "bug number #{i}") }
+    assert_match(/Try again later/, anna.texts.last)
+    assert_equal 5, admin("bugs")[:text].scan("number").size
   end
 end

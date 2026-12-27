@@ -140,9 +140,13 @@ module Adventure
     add_note(player, key)
   end
 
-  # Unique items go back to where they were found, or they'd be gone forever.
   def consume(item, player)
     player.inventory.delete_if { |i| i.equal?(item) }
+    return_home(item)
+  end
+
+  # Unique items go back to where they were found, or they'd be gone forever.
+  def return_home(item)
     find_location(item.home)&.items&.push(item) unless item.copy || item.respawn
   end
 

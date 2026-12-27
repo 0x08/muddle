@@ -168,11 +168,10 @@ class MuddleServer
 
   # Waits for the game loop to deal with a request from the administrator.
   def administer(request)
-    return { error: "Unknown request." } unless request.is_a?(Hash) && request["action"] == "reset-password"
+    return { error: "Unknown action." } unless request.is_a?(Hash)
     answer = Thread::Queue.new
-    @inbox.push([:reset_password, request["account"], answer])
-    account, result = answer.pop
-    account ? { account: account, password: result } : { error: result }
+    @inbox.push([:administer, request, answer])
+    answer.pop
   end
 
   def healthy?
@@ -186,9 +185,9 @@ class MuddleServer
         case action
         when :receive then @lobby.receive(*arguments, now)
         when :disconnect then @lobby.disconnect(*arguments, now)
-        when :reset_password
-          name, answer = arguments
-          @lobby.reset_password(name, now) { |*result| answer.push(result) }
+        when :administer
+          request, answer = arguments
+          @lobby.administer(request, now) { |result| answer.push(result) }
         when :job_done
           done, result = arguments
           done.call(result)

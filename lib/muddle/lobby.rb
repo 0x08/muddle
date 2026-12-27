@@ -2,6 +2,7 @@ require "digest"
 require "logger"
 require "securerandom"
 require_relative "account"
+require_relative "administration"
 require_relative "character/player"
 require_relative "password"
 
@@ -12,6 +13,8 @@ require_relative "password"
 # one place, one call at a time. A "client" is any object with deliver(event),
 # close and closed?.
 class Lobby
+  include Administration
+
   NAME_PATTERN = /\A\p{L}[\p{L}\p{N}_-]{1,19}\z/
   NAME_RULES = "2 to 20 letters, digits, - or _, starting with a letter".freeze
   PASSWORD_LENGTH = 8..200
@@ -75,30 +78,6 @@ class Lobby
     @clients.each_key do |client|
       client.deliver(type: "message", style: "system", text: "The world is restarting. Hold on...")
       client.close
-    end
-  end
-
-  # For people who forgot their password. Calls the block with the name of the
-  # account and a new password, or with nil and an error.
-  def reset_password(name, now)
-    account = find_account(clean(name))
-    return yield(nil, "There is no account with that name.") if account.nil?
-    password = SecureRandom.alphanumeric(12)
-    @background.call(-> { @passwords.create(password) }) do |hash|
-      next yield(nil, "The server is too busy. Try again in a moment.") if hash.nil?
-      account.password_hash = hash
-      account.failed_logins = 0
-      account.locked_until = nil
-      # Whoever was logged in may not be the owner.
-      if (client = account.client)
-        @clients.delete(client)
-        detach(account, now)
-        say_goodbye(client, "Your password was reset. Please log in again.")
-      end
-      account.session = nil
-      @accounts_changed = true
-      @logger.info("password of account #{account.name} reset")
-      yield account.name, password
     end
   end
 
@@ -187,7 +166,8 @@ class Lobby
   end
 
   def log_in(client, name, password, now)
-    account = find_account(clean(name))
+    name = clean(name)
+    account = find_account(name)
     password = clean(password)
     return refuse_login(client) if account.nil? || password.length > PASSWORD_LENGTH.max
     return refuse_locked(client) if locked?(account, now)
@@ -198,6 +178,9 @@ class Lobby
         count_failure(account, now)
         next refuse_login(client)
       end
+      # Deleted in the meantime.
+      next refuse_login(client) unless find_account(name).equal?(account)
+      next refuse(client, "blocked", "This account is blocked.") if account.blocked
       account.failed_logins = 0
       attach(account, client, now)
       show_menu(account)
@@ -392,6 +375,7 @@ class Lobby
       "session" => account.session,
       "playing" => account.playing&.id,
       "last_played" => account.last_played,
+      "blocked" => account.blocked,
       "characters" => account.characters.to_h do |c|
         [c.id, { "name" => c.name, "location" => c.location.id, "hitpoints" => c.hitpoints, "newcomer" => c.newcomer,
                  "title" => c.title, "notes" => c.notes.dup, "done" => c.done.dup, "present" => @engine.present?(c) }]
@@ -403,6 +387,7 @@ class Lobby
     account = Account.new(name, saved["password"])
     account.session = saved["session"]
     account.last_played = saved["last_played"]
+    account.blocked = saved["blocked"] || false
     account.disconnected_at = now # they get the usual time to reconnect
     (saved["characters"] || {}).each do |id, c|
       character = Player.new(id, c["name"], @engine.find_location(c["location"]) || @engine.start_location)

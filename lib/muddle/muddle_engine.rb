@@ -21,6 +21,10 @@ class MuddleEngine
   # When copies of items without a respawn time disappear, if left behind.
   LEFTOVER_SECONDS = 300
   HOMEWARD_SECONDS = 8
+  # Reports that are kept until the administrator closes them, and how many
+  # each player can send in an hour.
+  MAX_BUGS = 1000
+  BUGS_PER_HOUR = 5
 
   # The place where an item reappears, with the item to copy.
   Home = Struct.new(:item, :location, :refill_at) do
@@ -44,6 +48,7 @@ class MuddleEngine
     say <text> (or '...): talk to everyone here
     story: read how it all began
     who: see who is playing
+    bug <text>: tell the people behind this game what went wrong, or could be better
     quit: leave the world; you keep what you carry
   TEXT
 
@@ -53,17 +58,35 @@ class MuddleEngine
     "drink" => "eat", "j" => "journal", "?" => "help", "h" => "help",
   }.freeze
 
-  COMMANDS = %w[look go get drop inventory attack health talk give use eat journal story say who help quit].freeze
+  COMMANDS = %w[look go get drop inventory attack health talk give use eat journal story say who bug help quit].freeze
 
-  def initialize(configuration, max_players: 100, logger: Logger.new($stdout), random: Random.new)
+  def initialize(configuration, max_players: 100, logger: Logger.new($stdout), random: Random.new, clock: Time)
     @configuration = configuration
     @max_players = max_players
     @logger = logger
     @random = random
+    @clock = clock
+    @bugs = []
     @homes = configuration.locations.each_value.flat_map do |location|
       location.items.select(&:respawn).map { |item| Home.new(item.clone, location) }
     end
     @players = {} # id => Player, for everyone who is in the world
+  end
+
+  # What players reported with the command "bug", as hashes that can be saved.
+  attr_reader :bugs
+
+  # Returns the closed one, or nil if there is none with that number.
+  def close_bug(number)
+    index = @bugs.index { |bug| bug["number"] == number }
+    @bugs.delete_at(index) if index
+  end
+
+  # For players who never come back: others can use their unique items again.
+  def forget(player)
+    leave(player)
+    player.inventory.each { |item| return_home(item) }
+    player.inventory.clear
   end
 
   # Brings a player into the world, or back in touch with it.
@@ -159,7 +182,8 @@ class MuddleEngine
     items = @configuration.locations.each_value.flat_map do |location|
       location.items.map { |item| [item.key, item_state(item, "location" => location.id)] }
     end
-    { "npcs" => @configuration.npcs.transform_values { |npc| npc.location&.id }.compact, "items" => items.to_h }
+    { "npcs" => @configuration.npcs.transform_values { |npc| npc.location&.id }.compact, "items" => items.to_h,
+      "bugs" => @bugs.map(&:dup) }
   end
 
   def item_state(item, place)
@@ -176,6 +200,7 @@ class MuddleEngine
       npc.location = location if npc && location && npc.goes_to?(location)
     end
     restore_items(state["items"] || {}, characters)
+    @bugs = state["bugs"] || []
   end
 
   # Puts back a player who was in the world when it was saved.
@@ -324,6 +349,20 @@ class MuddleEngine
 
   def story(player, _argument = "")
     tell(@configuration.story || "Nobody remembers how it all began.", player)
+  end
+
+  def bug(player, argument)
+    text = argument.strip
+    return tell("What's wrong, or what could be better? Type it behind the word bug.", player) if text.empty?
+    now = @clock.now.to_i
+    if @bugs.size >= MAX_BUGS || @bugs.count { |b| b["player"] == player.id && now - b["time"] < 3600 } >= BUGS_PER_HOUR
+      return tell("That's a lot of reports. Try again later.", player)
+    end
+    number = (@bugs.map { |b| b["number"] }.max || 0) + 1
+    @bugs << { "number" => number, "time" => now, "player" => player.id, "character" => player.name,
+               "location" => player.location.id, "text" => text }
+    @logger.info("bug #{number} reported by #{player}")
+    tell("Thank you! Your report has been saved.", player, style: "system")
   end
 
   def who(player, _argument)

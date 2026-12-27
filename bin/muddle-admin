@@ -3,18 +3,31 @@
 # MUDDLE_STATE as the server, e.g. inside its container.
 require_relative "../lib/muddle/admin_socket"
 
-action, account = ARGV
-if action != "reset-password" || account.nil? || ARGV.size != 2
-  abort "Usage: #{File.basename($0)} reset-password <account>"
-end
+USAGE = <<~TEXT
+  Usage: muddle-admin <action>
+
+    accounts                  list all accounts, the latest players first
+    reset-password <account>  give somebody a new password
+    block <account>           throw somebody out, and don't let them log in again
+    unblock <account>         let them log in again
+    delete <account>          delete an account with all of its characters
+    bugs                      read what players reported with the command "bug"
+    close-bug <number>        remove a report from the list
+TEXT
+WITHOUT_ARGUMENT = %w[accounts bugs].freeze
+WITH_ARGUMENT = %w[reset-password block unblock delete close-bug].freeze
+
+action, argument = ARGV
+complete = ARGV.size == 1 ? WITHOUT_ARGUMENT.include?(action) : ARGV.size == 2 && WITH_ARGUMENT.include?(action)
+abort USAGE unless complete
 state_path = ENV.fetch("MUDDLE_STATE", "")
 abort "Set MUDDLE_STATE to the state file of the server." if state_path.empty?
 
 begin
-  answer = AdminSocket.request("#{state_path}.sock", action: action, account: account)
+  answer = AdminSocket.request("#{state_path}.sock", action: action, argument: argument)
 rescue Errno::ENOENT, Errno::ECONNREFUSED
   abort "The server isn't running."
 end
 abort answer["error"] if answer["error"]
-puts "The new password of #{answer["account"]} is: #{answer["password"]}"
-puts "Ask them to change it: after logging in, with \"Change password\"."
+# Players wrote some of this, so leave out anything a terminal could act on.
+puts answer["text"].gsub(/[\p{Cc}\p{Cf}&&[^\n]]/, "")

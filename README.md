@@ -185,12 +185,22 @@ The menu is also where people change their password.
 At most 5 accounts a day can be created from one IP address, or from one /64
 network for IPv6.
 
-When somebody has forgotten their password:
+### Managing the game
 
-    docker compose exec muddle bin/muddle-admin reset-password Anna
+    docker compose exec muddle bin/muddle-admin <action>
 
-This shows a new password to pass on, and ends the session of anybody who was
-logged in.
+| Action                     |                                                      |
+|----------------------------|------------------------------------------------------|
+| `accounts`                 | list all accounts, the latest players first          |
+| `reset-password <account>` | give somebody a new password, and end their session  |
+| `block <account>`          | throw somebody out, and don't let them log in again  |
+| `unblock <account>`        | let them log in again                                |
+| `delete <account>`         | delete an account with all of its characters         |
+| `bugs`                     | read what players reported with the command `bug`    |
+| `close-bug <number>`       | remove a report from the list                        |
+
+A blocked or deleted person can still create another account, unless
+`MUDDLE_MAX_ACCOUNTS` is `0`.
 
 ## The saved world
 
@@ -246,7 +256,7 @@ update to the latest one, which takes the game down for a few seconds:
 
 The commands from above are slightly different here:
 
-    kubectl -n muddle exec deploy/muddle -- bin/muddle-admin reset-password Anna
+    kubectl -n muddle exec deploy/muddle -- bin/muddle-admin accounts
     kubectl -n muddle exec deploy/muddle -- tar c -C /data backups > backups.tar
 
 To go back to a backup, stop the game, copy the backup on the server itself, and

@@ -12,12 +12,15 @@ class Account
   attr_accessor :playing
   # When somebody last played, in seconds since 1970, or nil.
   attr_accessor :last_played
+  # Whether the administrator keeps them out.
+  attr_accessor :blocked
   attr_accessor :failed_logins, :locked_until
 
   def initialize(name, password_hash)
     @name = name
     @password_hash = password_hash
     @characters = []
+    @blocked = false
     @failed_logins = 0
     @locked_until = nil
   end
