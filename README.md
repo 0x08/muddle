@@ -30,6 +30,21 @@ The world is a YAML file with `locations`, `items` and `npcs`; see
 `config/muddle.yaml`. New players appear in the location named by the optional
 `start` key, or else in the first one.
 
+### Fights
+
+Every blow does 1 or 2 damage, plus the `damage` of the attacker's best weapon
+or, for NPCs, their own `damage`. A quarter of them miss. Fights end when
+somebody is defeated, walks away or loses their connection, and health returns
+slowly after that.
+
+- Defeated NPCs return to where they started after `respawn` seconds (120).
+- Defeated players wake up in the start location. With a chance of
+  `item_loss_chance` (0.1) they lose a random item, which stays behind where
+  they fell.
+- `pvp: true` lets players attack each other.
+
+`pvp` and `item_loss_chance` go at the top level of the world file.
+
 ### Items that come back
 
 An item with `respawn: 300` reappears in its place 300 seconds after somebody

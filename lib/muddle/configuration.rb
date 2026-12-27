@@ -7,15 +7,22 @@ require_relative "error/error"
 
 class Configuration
   attr_reader :locations, :items, :npcs, :start_location
+  # Whether players can attack each other.
+  attr_reader :pvp
+  # How likely players are to lose something they carry when defeated, from 0 to 1.
+  attr_reader :item_loss_chance
 
   def initialize(logger: Logger.new($stdout))
     @locations = {}
     @items = {}
     @npcs = {}
+    @pvp = false
+    @item_loss_chance = 0.1
     @logger = logger
   end
 
   def parse_dict(config)
+    parse_settings(config)
     parse_items(config["items"])
     parse_locations(config["locations"])
     parse_start(config["start"])
@@ -32,6 +39,20 @@ class Configuration
 
   private
 
+  def parse_settings(config)
+    @pvp = config.fetch("pvp", @pvp)
+    raise "pvp must be true or false" unless [true, false].include?(@pvp)
+    @item_loss_chance = config.fetch("item_loss_chance", @item_loss_chance)
+    unless @item_loss_chance.is_a?(Numeric) && @item_loss_chance.between?(0, 1)
+      raise "item_loss_chance must be a number from 0 to 1"
+    end
+  end
+
+  def whole_number(value, minimum, description)
+    return value if value.is_a?(Integer) && value >= minimum
+    raise "#{description} must be a whole number of at least #{minimum}"
+  end
+
   def parse_items(items)
     if items.nil? or items.length == 0
       raise MissingItemsError.new("items cannot be empty")
@@ -41,7 +62,7 @@ class Configuration
       description = item["description"]
       case item["type"]
       when "weapon"
-        damage = item["damage"]
+        damage = whole_number(item.fetch("damage", 0), 0, "damage of item #{id}")
         i = Weapon.new(id, name, description, damage)
       else
         raise "unknown item type #{item["type"]}"
@@ -110,7 +131,9 @@ class Configuration
     npcs.each do |id, npc|
       name = npc["name"]
       description = npc["description"]
-      hitpoints = npc["hitpoints"]
+      hitpoints = whole_number(npc["hitpoints"], 1, "hitpoints of npc #{id}")
+      damage = whole_number(npc.fetch("damage", 0), 0, "damage of npc #{id}")
+      respawn = whole_number(npc.fetch("respawn", 120), 1, "respawn of npc #{id}")
       if npc["location"].nil?
         raise "missing npc location"
       end
@@ -118,7 +141,7 @@ class Configuration
       if location.nil?
         raise UnknownLocationError.new("unknown npc location #{npc["location"]}")
       end
-      n = NonPlayerCharacter.new(id, name, description, hitpoints, location)
+      n = NonPlayerCharacter.new(id, name, description, hitpoints, location, damage: damage, respawn: respawn)
       @logger.info("configured npc: #{n}")
       @npcs[id] = n
     end

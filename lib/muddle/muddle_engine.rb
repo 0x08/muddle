@@ -1,6 +1,7 @@
 require "logger"
 require "securerandom"
 require_relative "character/player"
+require_relative "combat"
 
 # The game itself. It knows nothing about accounts (see Lobby) or networking: a
 # "client" is any object with deliver(event), where an event is a hash with a
@@ -9,6 +10,8 @@ require_relative "character/player"
 # The engine isn't thread safe. Everything must be called from one place, one
 # call at a time (see MuddleServer#run_game_loop).
 class MuddleEngine
+  include Combat
+
   MAX_COMMAND_LENGTH = 500
   # How long a disconnected player stays in the world, waiting to reconnect.
   LINGER_SECONDS = 60
@@ -27,6 +30,8 @@ class MuddleEngine
     get <item>: pick something up
     drop <item>: put something down
     inventory (i): see what you are carrying
+    attack <someone>: start a fight; walk away to end it
+    health: see how you are doing
     say <text> (or '...): talk to everyone here
     who: see who is playing
     quit: leave the world; you keep what you carry
@@ -34,10 +39,10 @@ class MuddleEngine
 
   ALIASES = {
     "l" => "look", "examine" => "look", "x" => "look", "i" => "inventory",
-    "inv" => "inventory", "take" => "get", "walk" => "go", "?" => "help",
+    "inv" => "inventory", "take" => "get", "walk" => "go", "kill" => "attack", "hit" => "attack", "hp" => "health", "?" => "help",
   }.freeze
 
-  COMMANDS = %w[look go get drop inventory say who help quit].freeze
+  COMMANDS = %w[look go get drop inventory attack health say who help quit].freeze
 
   def initialize(configuration, max_players: 100, logger: Logger.new($stdout), random: Random.new)
     @configuration = configuration
@@ -99,7 +104,12 @@ class MuddleEngine
 
   # Move the world forward; called regularly by the game loop.
   def tick(now)
-    @configuration.npcs.each_value { |npc| roam(npc, now) }
+    @configuration.npcs.each_value do |npc|
+      bring_back(npc, now)
+      roam(npc, now)
+    end
+    fight(now)
+    everyone.each { |character| heal(character, now) }
     @homes.each { |home| refill(home, now) }
     @configuration.locations.each_value { |location| clear_away(location, now) }
     @players.values.each do |player|
@@ -131,7 +141,7 @@ class MuddleEngine
     items = @configuration.locations.each_value.flat_map do |location|
       location.items.map { |item| [item.key, item_state(item, "location" => location.id)] }
     end
-    { "npcs" => @configuration.npcs.transform_values { |npc| npc.location.id }, "items" => items.to_h }
+    { "npcs" => @configuration.npcs.transform_values { |npc| npc.location&.id }.compact, "items" => items.to_h }
   end
 
   def item_state(item, place)
@@ -215,7 +225,9 @@ class MuddleEngine
     things = player.location.items + player.inventory + characters_in(player.location)
     thing = find(things, query)
     if thing
-      tell(thing.description.to_s.empty? ? "You see nothing special." : thing.description, player)
+      description = thing.description.to_s.empty? ? "You see nothing special." : thing.description
+      description += " #{condition(thing)}" if thing.is_a?(Character)
+      tell(description, player)
     else
       tell("You don't see that here.", player)
     end
@@ -282,10 +294,12 @@ class MuddleEngine
   def move(character, destination)
     announce("#{character} leaves for: #{destination}.", character.location, except: character)
     character.location = destination
+    character.target = nil
     announce("#{character} arrives.", destination, except: character)
   end
 
   def roam(npc, now)
+    return if npc.location.nil? || fighting?(npc)
     if npc.next_move_at && now >= npc.next_move_at
       destination = find_location(npc.location.destinations.sample(random: @random))
       move(npc, destination) if destination
@@ -298,6 +312,7 @@ class MuddleEngine
   def remove(player, text)
     @players.delete(player.id)
     player.client = nil
+    player.target = nil
     announce(text, player.location, except: player)
     @logger.info("player #{player} left")
   end
@@ -345,13 +360,14 @@ class MuddleEngine
     to.push(item)
   end
 
-  def tell(text, player, style: "normal")
-    player.deliver(type: "message", style: style, text: text)
+  def tell(text, character, style: "normal")
+    character.deliver(type: "message", style: style, text: text)
   end
 
   def announce(text, location, except: nil, style: "event")
+    except = Array(except)
     @players.each_value do |player|
-      tell(text, player, style: style) if player.location.equal?(location) && !player.equal?(except)
+      tell(text, player, style: style) if player.location.equal?(location) && !except.include?(player)
     end
   end
 end

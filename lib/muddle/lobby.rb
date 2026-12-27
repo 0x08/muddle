@@ -323,7 +323,7 @@ class Lobby
       "session" => account.session,
       "playing" => account.playing&.id,
       "characters" => account.characters.to_h do |c|
-        [c.id, { "name" => c.name, "location" => c.location.id, "present" => @engine.present?(c) }]
+        [c.id, { "name" => c.name, "location" => c.location.id, "hitpoints" => c.hitpoints, "present" => @engine.present?(c) }]
       end,
     }
   end
@@ -334,6 +334,7 @@ class Lobby
     account.disconnected_at = now # they get the usual time to reconnect
     (saved["characters"] || {}).each do |id, c|
       character = Player.new(id, c["name"], @engine.find_location(c["location"]) || @engine.start_location)
+      character.hitpoints = (c["hitpoints"] || character.max_hitpoints).clamp(1, character.max_hitpoints)
       account.characters << character
       account.playing = character if id == saved["playing"]
       @engine.put_back(character, now) if c["present"]

@@ -313,4 +313,14 @@ class LobbyTest < Minitest::Test
     command(anna = resume(anna, now: 1000), "i")
     assert_equal "You are carrying: Rusty old sword.", anna.texts.last
   end
+
+  def test_health_survives_a_restart
+    anna = join("Anna")
+    state = YAML.safe_load(YAML.dump(@lobby.state))
+    state["accounts"]["Anna"]["characters"].each_value { |c| c["hitpoints"] = 7 }
+    start(WORLD)
+    @lobby.restore(state, 0)
+    command(anna = resume(anna), "health")
+    assert_equal "Your health is 7 of 20.", anna.texts.last
+  end
 end

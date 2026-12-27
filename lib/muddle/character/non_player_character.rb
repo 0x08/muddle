@@ -1,14 +1,18 @@
 require_relative "character"
 
 class NonPlayerCharacter < Character
-  attr_reader :id, :description, :hitpoints
-  # When this character next wanders off; managed by the engine.
-  attr_accessor :next_move_at
+  attr_reader :id, :description, :damage, :home, :respawn
+  # When this character next wanders off, or returns after a defeat; managed by
+  # the engine.
+  attr_accessor :next_move_at, :returns_at
 
-  def initialize(id, name, description, hitpoints, location)
-    super(name, location)
+  # A defeated character returns to its home after respawn seconds.
+  def initialize(id, name, description, hitpoints, location, damage: 0, respawn: 120)
+    super(name, location, hitpoints)
     @id = id
     @description = description
-    @hitpoints = hitpoints
+    @damage = damage
+    @home = location
+    @respawn = respawn
   end
 end

@@ -80,7 +80,7 @@ body {
 #log h2 { margin: 1rem 0 .25rem; font-size: 1em; color: var(--accent); }
 #log .command, #log .event, #log .system, #log .help { color: var(--dim); }
 #log .speech { color: var(--speech); }
-#log .error { color: var(--error); }
+#log .error, #log .hurt { color: var(--error); }
 
 #log button {
   padding: 0;

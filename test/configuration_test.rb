@@ -189,4 +189,30 @@ class ConfigurationTest < Minitest::Test
       assert_raises(RuntimeError) { Configuration.new.parse_dict(config) }
     end
   end
+
+  def world(**settings)
+    {
+      "items" => { "item" => { "name" => "name", "type" => "weapon" } },
+      "locations" => { "beach" => { "name" => "name" } },
+      "npcs" => { "npc" => { "name" => "name", "hitpoints" => 10, "location" => "beach" } },
+      **settings.transform_keys(&:to_s),
+    }
+  end
+
+  def test_settings
+    config = Configuration.new
+    config.parse_dict(world)
+    assert_equal [false, 0.1], [config.pvp, config.item_loss_chance]
+    config = Configuration.new
+    config.parse_dict(world(pvp: true, item_loss_chance: 1))
+    assert_equal [true, 1], [config.pvp, config.item_loss_chance]
+    [{ pvp: "maybe" }, { pvp: nil }, { item_loss_chance: 10 }, { item_loss_chance: "10%" }].each do |bad|
+      assert_raises(RuntimeError, bad.inspect) { Configuration.new.parse_dict(world(**bad)) }
+    end
+    [["hitpoints", 0], ["hitpoints", nil], ["damage", "2"], ["damage", -1], ["respawn", 0]].each do |key, value|
+      bad = world
+      bad["npcs"]["npc"][key] = value
+      assert_raises(RuntimeError, key) { Configuration.new.parse_dict(bad) }
+    end
+  end
 end
