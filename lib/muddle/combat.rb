@@ -13,6 +13,7 @@ module Combat
 
   def attack(player, argument)
     return tell("Attack who?", player) if argument.empty?
+    return tell("This is a safe place. Nobody can fight here.", player) if player.location.safe?
     opponent = find(characters_in(player.location) - [player], argument)
     if opponent.nil?
       tell("You don't see them here.", player)
@@ -83,6 +84,11 @@ module Combat
   end
 
   def vanish(npc, now)
+    npc.drops.each do |item, chance|
+      next if @random.rand >= chance
+      npc.location.items.push(make_copy(item.clone, "dropped/#{item.id}"))
+      announce("#{npc} drops: #{item}.", npc.location)
+    end
     npc.location = nil
     npc.next_move_at = nil
     npc.returns_at = now + npc.respawn

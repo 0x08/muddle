@@ -1,4 +1,5 @@
 require "minitest/autorun"
+require "stringio"
 
 require_relative "../lib/muddle/configuration"
 require_relative "../lib/muddle/error/error"
@@ -214,5 +215,39 @@ class ConfigurationTest < Minitest::Test
       bad["npcs"]["npc"][key] = value
       assert_raises(RuntimeError, key) { Configuration.new.parse_dict(bad) }
     end
+  end
+
+  def test_directions_safety_and_drops
+    log = StringIO.new
+    config = Configuration.new(logger: Logger.new(log))
+    locations = {
+      "a" => { "name" => "A", "to" => { "n" => "b", "southeast" => "c" }, "safe" => true },
+      "b" => { "name" => "B", "to" => { "s" => "a" } },
+      "c" => { "name" => "C", "to" => { "n" => "a" } },
+    }
+    npcs = { "npc" => { "name" => "name", "hitpoints" => 1, "location" => "a", "drops" => { "item" => 0.5 } } }
+    config.parse_dict(world(locations: locations, npcs: npcs))
+    assert_equal [["b", "n"], ["c", "se"]], config.locations["a"].exits.map(&:to_a)
+    assert_equal [true, false], %w[a b].map { |id| config.locations[id].safe? }
+    assert_equal({ config.items["item"] => 0.5 }, config.npcs["npc"].drops)
+    assert_equal 2, log.string.scan("the way back is").size # from a to c, and from c to a
+
+    [[{ "to" => { "left" => "beach" } }, RuntimeError], [{ "to" => { "n" => "nowhere" } }, UnknownLocationError],
+     [{ "safe" => "yes please" }, RuntimeError]].each do |fields, error|
+      assert_raises(error) { Configuration.new.parse_dict(world(locations: { "beach" => { "name" => "name", **fields } })) }
+    end
+    [[{ "axe" => 0.5 }, UnknownItemError], [{ "item" => 50 }, RuntimeError]].each do |drops, error|
+      bad = world
+      bad["npcs"]["npc"]["drops"] = drops
+      assert_raises(error) { Configuration.new.parse_dict(bad) }
+    end
+  end
+
+  # YAML could take n for "no".
+  def test_the_included_world
+    config = Configuration.new
+    config.parse(File.expand_path("../config/muddle.yaml", __dir__))
+    ways = config.locations.transform_values { |l| l.exits.to_h { |e| [e.direction, e.destination] } }
+    assert_equal({ "beach" => { "n" => "north_beach", "s" => "south_beach" }, "north_beach" => { "s" => "beach" }, "south_beach" => { "n" => "beach" } }, ways)
   end
 end

@@ -247,4 +247,36 @@ class CombatTest < Minitest::Test
     @engine.command(anna, "look crab")
     assert_equal "You see nothing special. Crab is wounded.", texts(anna).last
   end
+
+  def test_safe_locations
+    start(pvp: true)
+    cave = @configuration.locations["cave"]
+    def cave.safe? = true
+    anna = join("Anna")
+    bob = join("Bob")
+    ["attack bob", "attack crab"].each do |text|
+      @engine.command(anna, text)
+      assert_equal "This is a safe place. Nobody can fight here.", texts(anna).last
+    end
+    pass(0, 3)
+    assert_equal [20, 20, 3], [anna.hitpoints, bob.hitpoints, @crab.hitpoints]
+  end
+
+  def test_npcs_drop_items
+    { 0 => 0, 1 => 1 }.each do |chance, count|
+      start(npcs: { "crab" => { "name" => "Crab", "hitpoints" => 1, "location" => "cave", "drops" => { "sword" => chance } } })
+      items = @configuration.locations["cave"].items
+      anna = join("Anna")
+      @engine.command(anna, "attack crab")
+      pass(0, 0.5)
+      assert_equal 2 + count, items.size
+      assert_equal count, texts(anna).count("Crab drops: Sword.")
+      assert_equal 2 + count, @engine.state["items"].size # each has its own key
+      assert_equal count, @engine.state["items"].values.count { |i| i["copy_of"] == "sword" }
+      pass(1, 299)
+      assert_equal 2 + count, items.size
+      @engine.tick(302)
+      assert_equal 2, items.size # the configured ones are unique and stay
+    end
+  end
 end

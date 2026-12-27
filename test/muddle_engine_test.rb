@@ -59,7 +59,7 @@ class MuddleEngineTest < Minitest::Test
     assert_equal "The beach", room[:name]
     assert_equal ["Rusty old sword"], room[:items]
     assert_equal ["Drunken sailor"], room[:characters]
-    assert_equal [{ id: "north_beach", name: "North beach" }], room[:exits]
+    assert_equal [{ id: "north_beach", name: "North beach", direction: nil }], room[:exits]
   end
 
   def test_moving_is_seen_by_others
@@ -220,5 +220,34 @@ class MuddleEngineTest < Minitest::Test
     end
     assert_equal MuddleEngine::MAX_CARRIED, @players[anna].inventory.size
     assert_equal "You can't carry any more.", anna.texts.last
+  end
+
+  def with_locations(locations)
+    @configuration = Configuration.new(logger: Logger.new(nil))
+    @configuration.parse_dict(WORLD.merge("locations" => locations, "npcs" => { "cat" => { "name" => "Cat", "hitpoints" => 1, "location" => "attic" } }))
+    @engine = MuddleEngine.new(@configuration, logger: Logger.new(nil))
+  end
+
+  def test_directions
+    with_locations(
+      "hall" => { "name" => "Hall", "to" => { "n" => "garden", "e" => "north_wing", "up" => "attic" } },
+      "garden" => { "name" => "Garden", "to" => { "s" => "hall" } },
+      "north_wing" => { "name" => "North wing", "to" => { "w" => "hall" } },
+      "attic" => { "name" => "Attic", "to" => { "d" => "hall" } },
+    )
+    anna = join("Anna")
+    assert_equal %w[n e u], anna.last("room")[:exits].map { |e| e[:direction] }
+    { "n" => "Garden", "S" => "Hall", "east" => "North wing", "go west" => "Hall", "u" => "Attic", "go down" => "Hall",
+      "north" => "Garden", "go to s" => "Hall", "north wing" => "North wing", "go hall" => "Hall", "garden" => "Garden" }.each do |text, name|
+      command(anna, text)
+      assert_equal name, anna.last("room")[:name], text
+    end
+    ["n", "north", "sw", "go up"].each do |text|
+      command(anna, text)
+      assert_equal "You can't go there from here.", anna.texts.last, text
+    end
+    command(anna, "s")
+    command(anna, "west") # there's nothing there
+    assert_equal "Hall", anna.last("room")[:name]
   end
 end

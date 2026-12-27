@@ -42,9 +42,38 @@ class Configuration
   def parse_settings(config)
     @pvp = config.fetch("pvp", @pvp)
     raise "pvp must be true or false" unless [true, false].include?(@pvp)
-    @item_loss_chance = config.fetch("item_loss_chance", @item_loss_chance)
-    unless @item_loss_chance.is_a?(Numeric) && @item_loss_chance.between?(0, 1)
-      raise "item_loss_chance must be a number from 0 to 1"
+    @item_loss_chance = chance(config.fetch("item_loss_chance", @item_loss_chance), "item_loss_chance")
+  end
+
+  def chance(value, description)
+    return value if value.is_a?(Numeric) && value.between?(0, 1)
+    raise "#{description} must be a number from 0 to 1"
+  end
+
+  # Exits are given as { direction => location }, or as a list of locations if
+  # they have no particular direction.
+  def parse_exits(id, to)
+    return to.map { |destination| Location::Exit.new(destination) } unless to.is_a?(Hash)
+    to.map do |text, destination|
+      direction = Location.direction(text.to_s)
+      raise "unknown direction #{text} in location #{id}" if direction.nil?
+      Location::Exit.new(destination, direction)
+    end
+  end
+
+  # Not necessarily wrong, but probably a mistake.
+  def check_way_back(location)
+    location.exits.each do |way|
+      back = @locations[way.destination].exits.find { |e| e.destination == location.id && e.direction }
+      next if way.direction.nil? || back.nil? || back.direction == Location::OPPOSITES[way.direction]
+      @logger.warn("#{way.destination} is #{way.direction} of #{location.id}, but the way back is #{back.direction}")
+    end
+  end
+
+  def parse_drops(id, drops)
+    drops.to_h do |item, value|
+      raise UnknownItemError.new("unknown item #{item} dropped by npc #{id}") unless @items.key?(item)
+      [@items[item], chance(value, "chance of npc #{id} dropping #{item}")]
     end
   end
 
@@ -85,10 +114,12 @@ class Configuration
       name = location["name"]
       description = location["description"]
       if location.key?("to")
-        to = location["to"]
+        to = parse_exits(id, location["to"])
       else
         to = []
       end
+      safe = location.fetch("safe", false)
+      raise "safe of location #{id} must be true or false" unless [true, false].include?(safe)
       items = []
       if location.key?("items")
         target_items = location["items"]
@@ -102,7 +133,7 @@ class Configuration
           end
         end
       end
-      l = Location.new(id, name, description, to, items)
+      l = Location.new(id, name, description, to, items, safe: safe)
       @logger.info("configured location: #{l}")
       @locations[id] = l
     end
@@ -113,6 +144,7 @@ class Configuration
         end
       end
     end
+    @locations.each_value { |location| check_way_back(location) }
     @logger.info("configured #{@locations.length} location(s)")
   end
 
@@ -134,6 +166,7 @@ class Configuration
       hitpoints = whole_number(npc["hitpoints"], 1, "hitpoints of npc #{id}")
       damage = whole_number(npc.fetch("damage", 0), 0, "damage of npc #{id}")
       respawn = whole_number(npc.fetch("respawn", 120), 1, "respawn of npc #{id}")
+      drops = parse_drops(id, npc.fetch("drops", {}))
       if npc["location"].nil?
         raise "missing npc location"
       end
@@ -141,7 +174,7 @@ class Configuration
       if location.nil?
         raise UnknownLocationError.new("unknown npc location #{npc["location"]}")
       end
-      n = NonPlayerCharacter.new(id, name, description, hitpoints, location, damage: damage, respawn: respawn)
+      n = NonPlayerCharacter.new(id, name, description, hitpoints, location, damage: damage, respawn: respawn, drops: drops)
       @logger.info("configured npc: #{n}")
       @npcs[id] = n
     end

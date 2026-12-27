@@ -30,6 +30,15 @@ The world is a YAML file with `locations`, `items` and `npcs`; see
 `config/muddle.yaml`. New players appear in the location named by the optional
 `start` key, or else in the first one.
 
+### Getting around
+
+    to: { n: north_beach, s: south_beach }
+
+Exits have a direction: `n`, `e`, `s`, `w`, `ne`, `se`, `sw`, `nw`, `u` or `d`.
+Players see it behind the exit and can type it to go there. Each location lists
+its own exits, so remember the way back. Exits without a direction can be given
+as a list instead: `to: [cave]`.
+
 ### Fights
 
 Every blow does 1 or 2 damage, plus the `damage` of the attacker's best weapon
@@ -41,7 +50,12 @@ slowly after that.
 - Defeated players wake up in the start location. With a chance of
   `item_loss_chance` (0.1) they lose a random item, which stays behind where
   they fell.
+- Defeated NPCs can leave items behind: `drops: { rum_bottle: 0.5 }` gives a
+  bottle half of the time. If nobody takes it, it disappears after its `respawn`
+  time or else 300 seconds.
 - `pvp: true` lets players attack each other.
+- Nobody can fight in a location with `safe: true`, which is a good idea for the
+  start location.
 
 `pvp` and `item_loss_chance` go at the top level of the world file.
 

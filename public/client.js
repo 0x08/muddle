@@ -128,12 +128,13 @@ function printLine(text, style) {
 function printRoom(room) {
   const nodes = [element("h2", "", room.name)];
   if (room.description) nodes.push(element("p", "", room.description));
+  if (room.safe) nodes.push(element("p", "event", "It is safe here: nobody can fight."));
   if (room.items.length) nodes.push(element("p", "", `On the ground: ${room.items.join(", ")}`));
   if (room.characters.length) nodes.push(element("p", "", `Also here: ${room.characters.join(", ")}`));
   const exits = element("p", "", room.exits.length ? "Exits: " : "There is no way out.");
   room.exits.forEach((exit, index) => {
     if (index) exits.append(", ");
-    exits.append(button(exit.name, "", () => {
+    exits.append(button(exit.direction ? `${exit.name} (${exit.direction})` : exit.name, "", () => {
       run(`go ${exit.id}`, `go ${exit.name}`);
       input.focus();
     }));

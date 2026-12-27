@@ -16,6 +16,8 @@ class MuddleEngine
   # How long a disconnected player stays in the world, waiting to reconnect.
   LINGER_SECONDS = 60
   MAX_CARRIED = 10
+  # When copies of items without a respawn time disappear, if left behind.
+  LEFTOVER_SECONDS = 300
   ROAM_SECONDS = 5.0..20.0
 
   # The place where an item reappears, with the item to copy.
@@ -26,7 +28,7 @@ class MuddleEngine
   HELP = <<~TEXT.freeze
     look (l): look around
     look <something>: take a closer look at something or someone
-    go <place>: go somewhere; the name of the place alone works too
+    go <place>: go somewhere; the place or its direction (n, north) alone works too
     get <item>: pick something up
     drop <item>: put something down
     inventory (i): see what you are carrying
@@ -130,6 +132,8 @@ class MuddleEngine
       send(verb, player, argument.to_s)
     elsif (destination = find_exit(player, text))
       move_player(player, destination)
+    elsif Location.direction(text)
+      tell("You can't go there from here.", player)
     else
       tell("You don't know how to do that. Type help to see what you can do.", player)
     end
@@ -145,7 +149,7 @@ class MuddleEngine
   end
 
   def item_state(item, place)
-    copy?(item) ? place.merge("copy_of" => item.id) : place
+    item.copy ? place.merge("copy_of" => item.id) : place
   end
 
   # Puts a freshly configured world back in a saved state. The configuration
@@ -180,6 +184,7 @@ class MuddleEngine
       elsif (original = @configuration.items[place["copy_of"]])
         copy = original.clone
         copy.key = key
+        copy.copy = true
         target.push(copy)
       end
     end
@@ -189,12 +194,13 @@ class MuddleEngine
   # that its key is free for the next one.
   def detach(item)
     item.expires_at = nil
-    item.key = "#{item.key}/#{SecureRandom.hex(8)}" if item.respawn && !copy?(item)
+    make_copy(item, item.key) if item.respawn && !item.copy
   end
 
-  # Keys are "location/item/number", with one more part for copies.
-  def copy?(item)
-    item.key.count("/") > 2
+  def make_copy(item, source)
+    item.copy = true
+    item.key = "#{source}/#{SecureRandom.hex(8)}"
+    item
   end
 
   def refill(home, now)
@@ -208,8 +214,8 @@ class MuddleEngine
 
   # Copies that nobody picks up disappear, or the world would fill up with them.
   def clear_away(location, now)
-    location.items.select { |item| item.respawn && copy?(item) }.each do |item|
-      item.expires_at ||= now + item.respawn
+    location.items.select(&:copy).each do |item|
+      item.expires_at ||= now + (item.respawn || LEFTOVER_SECONDS)
       next if now < item.expires_at
       location.items.delete_if { |i| i.equal?(item) }
       announce("#{item} is gone.", location)
@@ -323,22 +329,26 @@ class MuddleEngine
       type: "room",
       name: location.name,
       description: location.description,
-      exits: exits(location).map { |l| { id: l.id, name: l.name } },
+      safe: location.safe?,
+      exits: location.exits.map { |e| { id: e.destination, name: find_location(e.destination).name, direction: e.direction } },
       items: location.items.map(&:name),
       characters: (characters_in(location) - [player]).map(&:name),
     )
-  end
-
-  def exits(location)
-    location.destinations.map { |id| find_location(id) }
   end
 
   def characters_in(location)
     (@configuration.npcs.values + @players.values).select { |c| c.location.equal?(location) }
   end
 
+  # Finds the way to go by id, direction or name.
   def find_exit(player, query)
-    exits(player.location).find { |l| l.id == query } || find(exits(player.location), query)
+    exits = player.location.exits
+    direction = Location.direction(query)
+    found = exits.find { |e| e.destination == query } || (direction && exits.find { |e| e.direction == direction })
+    return find_location(found.destination) if found
+    # "north" shouldn't lead east just because the North beach is there.
+    exits = exits.reject(&:direction) if direction
+    find(exits.map { |e| find_location(e.destination) }, query)
   end
 
   # Finds something by its full name, or by the start of any words in it:
