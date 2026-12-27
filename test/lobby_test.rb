@@ -323,4 +323,20 @@ class LobbyTest < Minitest::Test
     command(anna = resume(anna), "health")
     assert_equal "Your health is 7 of 20.", anna.texts.last
   end
+
+  def test_the_story_is_told_once
+    start(WORLD.merge("story" => "Once upon a time."))
+    anna = register("Anna")
+    send_message(anna, "create", name: "Anna")
+    restart(WORLD.merge("story" => "Once upon a time."))
+    anna = resume(anna)
+    2.times do
+      send_message(anna, "play", name: "Anna")
+      command(anna, "quit")
+    end
+    assert_equal 1, anna.texts.count("Once upon a time.")
+    send_message(anna, "play", name: "Anna")
+    command(anna, "story")
+    assert_equal 2, anna.texts.count("Once upon a time.")
+  end
 end

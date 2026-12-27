@@ -11,6 +11,10 @@ class Configuration
   attr_reader :pvp
   # How likely players are to lose something they carry when defeated, from 0 to 1.
   attr_reader :item_loss_chance
+  # Told to new characters; nil if there's none.
+  attr_reader :story
+  # How long it takes to regain one hitpoint, and how long NPCs stay somewhere.
+  attr_reader :heal_seconds, :roam_seconds
 
   def initialize(logger: Logger.new($stdout))
     @locations = {}
@@ -18,6 +22,8 @@ class Configuration
     @npcs = {}
     @pvp = false
     @item_loss_chance = 0.1
+    @heal_seconds = 10
+    @roam_seconds = 20.0..60.0
     @logger = logger
   end
 
@@ -43,6 +49,22 @@ class Configuration
     @pvp = config.fetch("pvp", @pvp)
     raise "pvp must be true or false" unless [true, false].include?(@pvp)
     @item_loss_chance = chance(config.fetch("item_loss_chance", @item_loss_chance), "item_loss_chance")
+    @story = config["story"]
+    raise "story must be text" unless @story.nil? || @story.is_a?(String)
+    @heal_seconds = config.fetch("heal_seconds", @heal_seconds)
+    raise "heal_seconds must be a number above 0" unless seconds?(@heal_seconds)
+    parse_roam_seconds(config["roam_seconds"]) if config.key?("roam_seconds")
+  end
+
+  def parse_roam_seconds(range)
+    unless range.is_a?(Array) && range.size == 2 && range.all? { |s| seconds?(s) } && range.first <= range.last
+      raise "roam_seconds must be the shortest and longest time, like [20, 60]"
+    end
+    @roam_seconds = range.first.to_f..range.last.to_f
+  end
+
+  def seconds?(value)
+    value.is_a?(Numeric) && value.positive?
   end
 
   def chance(value, description)
@@ -105,7 +127,7 @@ class Configuration
         raise "unknown item type #{item["type"]}"
       end
       i.respawn = item["respawn"]
-      unless i.respawn.nil? || (i.respawn.is_a?(Numeric) && i.respawn.positive?)
+      unless i.respawn.nil? || seconds?(i.respawn)
         raise "respawn of item #{id} must be a number of seconds"
       end
       @logger.info("configured item: #{i}")
@@ -176,6 +198,8 @@ class Configuration
       respawn = whole_number(npc.fetch("respawn", 120), 1, "respawn of npc #{id}")
       drops = parse_drops(id, npc.fetch("drops", {}))
       roams = parse_roams(id, npc.fetch("roams", true))
+      says = npc.fetch("says", [])
+      raise "says of npc #{id} must be a list of texts" unless says.is_a?(Array) && says.all?(String)
       if npc["location"].nil?
         raise "missing npc location"
       end
@@ -183,7 +207,7 @@ class Configuration
       if location.nil?
         raise UnknownLocationError.new("unknown npc location #{npc["location"]}")
       end
-      n = NonPlayerCharacter.new(id, name, description, hitpoints, location, damage: damage, respawn: respawn, drops: drops, roams: roams)
+      n = NonPlayerCharacter.new(id, name, description, hitpoints, location, damage: damage, respawn: respawn, drops: drops, roams: roams, says: says)
       @logger.info("configured npc: #{n}")
       @npcs[id] = n
     end

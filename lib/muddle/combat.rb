@@ -7,7 +7,6 @@ module Combat
   HIT_CHANCE = 0.75
   # What bare hands do; weapons add their damage to this.
   BLOW_DAMAGE = 1..2
-  HEAL_SECONDS = 5 # per hitpoint, outside fights
 
   private
 
@@ -106,10 +105,10 @@ module Combat
     if character.hitpoints >= character.max_hitpoints || character.location.nil? || fighting?(character)
       character.next_heal_at = nil
     elsif character.next_heal_at.nil?
-      character.next_heal_at = now + HEAL_SECONDS
+      character.next_heal_at = now + @configuration.heal_seconds
     elsif now >= character.next_heal_at
       character.hitpoints += 1
-      character.next_heal_at = now + HEAL_SECONDS
+      character.next_heal_at = now + @configuration.heal_seconds
       tell("You feel healthy again.", character) if character.hitpoints == character.max_hitpoints
     end
   end

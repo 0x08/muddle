@@ -18,7 +18,6 @@ class MuddleEngine
   MAX_CARRIED = 10
   # When copies of items without a respawn time disappear, if left behind.
   LEFTOVER_SECONDS = 300
-  ROAM_SECONDS = 5.0..20.0
 
   # The place where an item reappears, with the item to copy.
   Home = Struct.new(:item, :location, :refill_at) do
@@ -34,7 +33,9 @@ class MuddleEngine
     inventory (i): see what you are carrying
     attack <someone>: start a fight; walk away to end it
     health: see how you are doing
+    talk <someone>: hear what they have to say; most know more than one thing
     say <text> (or '...): talk to everyone here
+    story: read how it all began
     who: see who is playing
     quit: leave the world; you keep what you carry
   TEXT
@@ -44,7 +45,7 @@ class MuddleEngine
     "inv" => "inventory", "take" => "get", "walk" => "go", "kill" => "attack", "hit" => "attack", "hp" => "health", "?" => "help",
   }.freeze
 
-  COMMANDS = %w[look go get drop inventory attack health say who help quit].freeze
+  COMMANDS = %w[look go get drop inventory attack health talk story say who help quit].freeze
 
   def initialize(configuration, max_players: 100, logger: Logger.new($stdout), random: Random.new)
     @configuration = configuration
@@ -66,6 +67,10 @@ class MuddleEngine
       @logger.info("player #{player} entered")
       tell("Welcome, #{player}. Type help to see what you can do.", player, style: "system")
       announce("#{player} appears.", player.location, except: player)
+    end
+    if player.newcomer
+      player.newcomer = false
+      story(player) if @configuration.story
     end
     look(player)
   end
@@ -278,6 +283,30 @@ class MuddleEngine
     announce("#{player} says: #{argument.strip}", player.location, except: player, style: "speech")
   end
 
+  def talk(player, argument)
+    query = argument.sub(/\A(to|with)\s+/i, "")
+    return tell("Talk to who?", player) if query.empty?
+    character = find(characters_in(player.location) - [player], query)
+    if character.nil?
+      tell("You don't see them here.", player)
+    elsif character.is_a?(Player)
+      tell("Just say something. #{character} can hear you.", player)
+    elsif fighting?(character)
+      tell("#{character} is in no mood to talk.", player)
+    elsif character.says.empty?
+      tell("#{character} doesn't answer.", player)
+    else
+      announce("#{player} talks to #{character}.", player.location, except: player)
+      line = character.says[player.heard[character.id] % character.says.size]
+      player.heard[character.id] += 1
+      tell("#{character} says: #{line}", player, style: "speech")
+    end
+  end
+
+  def story(player, _argument = "")
+    tell(@configuration.story || "Nobody remembers how it all began.", player)
+  end
+
   def who(player, _argument)
     tell("Playing now: #{@players.values.map(&:name).sort.join(", ")}.", player)
   end
@@ -312,7 +341,7 @@ class MuddleEngine
       move(npc, destination) if destination
       npc.next_move_at = nil
     end
-    npc.next_move_at ||= now + @random.rand(ROAM_SECONDS)
+    npc.next_move_at ||= now + @random.rand(@configuration.roam_seconds)
   end
 
   # Takes a player out of the world, along with their belongings.

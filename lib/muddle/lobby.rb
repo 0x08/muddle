@@ -252,7 +252,9 @@ class Lobby
       return refuse(account.client, "too_many_characters", "You can't have more than #{MAX_CHARACTERS} characters.")
     end
     return unless character_name_allowed?(account.client, name)
-    account.characters << Player.new(SecureRandom.hex(8), name, @engine.start_location)
+    character = Player.new(SecureRandom.hex(8), name, @engine.start_location)
+    character.newcomer = true
+    account.characters << character
     @accounts_changed = true
     @logger.info("account #{account.name} created character #{name}")
     show_menu(account)
@@ -323,7 +325,7 @@ class Lobby
       "session" => account.session,
       "playing" => account.playing&.id,
       "characters" => account.characters.to_h do |c|
-        [c.id, { "name" => c.name, "location" => c.location.id, "hitpoints" => c.hitpoints, "present" => @engine.present?(c) }]
+        [c.id, { "name" => c.name, "location" => c.location.id, "hitpoints" => c.hitpoints, "newcomer" => c.newcomer, "present" => @engine.present?(c) }]
       end,
     }
   end
@@ -335,6 +337,7 @@ class Lobby
     (saved["characters"] || {}).each do |id, c|
       character = Player.new(id, c["name"], @engine.find_location(c["location"]) || @engine.start_location)
       character.hitpoints = (c["hitpoints"] || character.max_hitpoints).clamp(1, character.max_hitpoints)
+      character.newcomer = c["newcomer"] || false
       account.characters << character
       account.playing = character if id == saved["playing"]
       @engine.put_back(character, now) if c["present"]

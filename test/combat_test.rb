@@ -40,6 +40,7 @@ class CombatTest < Minitest::Test
   def start(**settings)
     @configuration = Configuration.new(logger: Logger.new(nil))
     @configuration.parse_dict(
+      "heal_seconds" => 5,
       "items" => {
         "sword" => { "name" => "Sword", "type" => "weapon", "damage" => 3 },
         "stick" => { "name" => "Stick", "type" => "weapon", "damage" => 1 },

@@ -278,4 +278,21 @@ class ConfigurationTest < Minitest::Test
     found.each { |id| found.concat(config.locations[id].destinations.select { |d| allowed.call(config.locations[d]) } - found) }
     found.sort
   end
+
+  def test_pace_and_story
+    config = Configuration.new
+    config.parse_dict(world)
+    assert_equal [10, 20.0..60.0, nil], [config.heal_seconds, config.roam_seconds, config.story]
+    config.parse_dict(world(heal_seconds: 0.5, roam_seconds: [1, 1], story: "Once"))
+    assert_equal [0.5, 1.0..1.0, "Once"], [config.heal_seconds, config.roam_seconds, config.story]
+    [{ heal_seconds: 0 }, { heal_seconds: "slow" }, { roam_seconds: 5 }, { roam_seconds: [60, 20] }, { roam_seconds: [0, 1] }, { story: ["a"] }].each do |bad|
+      assert_raises(RuntimeError, bad.inspect) { Configuration.new.parse_dict(world(**bad)) }
+    end
+    [["Hello"], "Hello", [1]].zip([false, true, true]).each do |says, wrong|
+      config = world
+      config["npcs"]["npc"]["says"] = says
+      parse = -> { Configuration.new.parse_dict(config) }
+      wrong ? assert_raises(RuntimeError, &parse) : parse.call
+    end
+  end
 end

@@ -20,6 +20,7 @@ class MuddleEngineTest < Minitest::Test
   end
 
   WORLD = {
+    "roam_seconds" => [5, 20],
     "items" => {
       "rusty_sword" => { "name" => "Rusty old sword", "description" => "Very rusty.", "type" => "weapon", "damage" => 1 },
     },
@@ -268,5 +269,29 @@ class MuddleEngineTest < Minitest::Test
     assert_equal({ "cat" => %w[a b], "dog" => %w[a], "bird" => %w[a b c] }, visited.transform_values(&:sort))
     @engine.restore({ "npcs" => { "dog" => "c", "cat" => "b" } }, {})
     assert_equal %w[a b], [@configuration.npcs["dog"], @configuration.npcs["cat"]].map { |n| n.location.id }
+  end
+
+  def test_talk
+    @configuration = Configuration.new(logger: Logger.new(nil))
+    npcs = Marshal.load(Marshal.dump(WORLD["npcs"]))
+    npcs["sailor"]["says"] = ["Ahoy.", "Rum!"]
+    npcs["parrot"]["location"] = "beach"
+    @configuration.parse_dict(WORLD.merge("npcs" => npcs))
+    @engine = MuddleEngine.new(@configuration, logger: Logger.new(nil))
+    anna = join("Anna")
+    bob = join("Bob")
+    3.times { command(anna, "talk to sailor") }
+    assert_equal ["Ahoy.", "Rum!", "Ahoy."].map { |t| "Drunken sailor says: #{t}" }, anna.texts.last(3)
+    assert_equal "Anna talks to Drunken sailor.", bob.texts.last
+    command(bob, "talk sailor") # starts at the beginning for everyone
+    { "talk sailor" => nil, "talk parrot" => "Parrot doesn't answer.", "talk with anna" => "Just say something. Anna can hear you.",
+      "talk to" => "You don't see them here.", "talk" => "Talk to who?", "talk nobody" => "You don't see them here." }.each do |text, answer|
+      command(bob, text)
+      assert_equal answer, bob.texts.last, text if answer
+    end
+    assert_includes bob.texts, "Drunken sailor says: Ahoy."
+    command(anna, "attack sailor")
+    command(anna, "talk sailor")
+    assert_equal "Drunken sailor is in no mood to talk.", anna.texts.last
   end
 end

@@ -49,6 +49,15 @@ as a list instead: `to: [cave]`.
 NPCs walk around everywhere, unless they have `roams: false` or a list of the
 locations they stay in.
 
+NPCs answer people who `talk` to them if they have a list of lines, `says`.
+Everyone hears those in order, starting at the first. The optional top-level
+`story` is told to new characters.
+
+These top-level settings determine the pace:
+
+    heal_seconds: 10       # to regain one hitpoint outside fights
+    roam_seconds: [20, 60] # the shortest and longest time NPCs stay somewhere
+
 ### Fights
 
 Every blow does 1 or 2 damage, plus the `damage` of the attacker's best weapon

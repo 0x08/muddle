@@ -9,11 +9,17 @@ class Player < Character
   attr_writer :name
   # The connected client, or nil while the player is disconnected.
   attr_accessor :client, :disconnected_at
+  # Whether this character has yet to enter the world for the first time.
+  attr_accessor :newcomer
+  # How many lines of each NPC this player has heard, by the NPC's id.
+  attr_reader :heard
 
   def initialize(id, name, location)
     super(name, location, HITPOINTS)
     @id = id
     @inventory = []
+    @newcomer = false
+    @heard = Hash.new(0)
   end
 
   def description
