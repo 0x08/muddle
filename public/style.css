@@ -40,11 +40,16 @@ body {
 #statistics { margin: 0; color: var(--dim); font-size: 13px; }
 #statistics span { display: block; }
 
-/* Next to the console if there's room, or else above it. */
+#footer { margin-top: auto; padding: 0 1rem .5rem; font-size: 13px; }
+#footer a { color: var(--dim); text-underline-offset: 3px; }
+#footer a:hover { color: var(--accent); }
+
+/* Next to the console if there's room, or else above and below it. */
 @media (min-width: 1200px) {
   #header { display: block; position: fixed; top: 0; left: 0; padding: 1rem; }
   #logo { font-size: 10px; }
   #statistics { margin-top: 1rem; }
+  #footer { position: fixed; bottom: 0; left: 0; max-width: calc(50vw - 40ch); padding: 1rem; }
 }
 
 #status { margin: 0; padding: 1rem 1rem 0; color: var(--error); }
