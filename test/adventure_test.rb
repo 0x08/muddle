@@ -48,7 +48,8 @@ class AdventureTest < Minitest::Test
     },
     "npcs" => {
       "hermit" => { "name" => "Hermit", "hitpoints" => 5, "location" => "hall", "roams" => false,
-                    "wants" => { "gem" => { "says" => "Shiny!", "gives" => ["ring"] } } },
+                    "wants" => { "gem" => { "says" => "Shiny!", "gives" => ["ring"] } },
+                    "says" => ["One.", "Two."], "says_after" => { "npc/hermit/gem" => ["Thanks!"], "location/vault/ring" => ["Click?", "Clack."] } },
     },
   }.freeze
 
@@ -145,6 +146,21 @@ class AdventureTest < Minitest::Test
     assert_equal 0, anna.location.items.count { |i| i.id == "pie" }
   end
 
+  def test_hint_to_eat
+    anna = join("Anna")
+    hermit = @configuration.npcs["hermit"]
+    hermit.hitpoints = 100
+    hermit.define_singleton_method(:damage) { 4 }
+    command(anna, "get pie", "attack hermit")
+    let_time_pass(0, 1.5)
+    assert_equal 15, anna.hitpoints
+    assert_empty anna.client.texts.grep(/badly hurt/)
+    let_time_pass(2, 5) # 10, and then 5
+    assert_equal ["You are getting badly hurt. You could eat or drink something: Pie."], anna.client.texts.grep(/badly hurt/)
+    command(anna, "eat pie")
+    assert_equal 10, anna.hitpoints
+  end
+
   def test_giving_and_using
     anna = join("Anna")
     bob = join("Bob")
@@ -178,6 +194,17 @@ class AdventureTest < Minitest::Test
     command(anna, "drop ring")
     assert_match(/already done/, command(anna, "press a button"))
     assert_match(/look around/, command(anna, "h"))
+  end
+
+  def test_npcs_react_to_what_players_did
+    anna = join("Anna")
+    bob = join("Bob")
+    assert_equal "Hermit says: One.", command(anna, "talk hermit")
+    command(anna, "get gem", "get key", "give gem to hermit")
+    2.times { assert_equal "Hermit says: Thanks!", command(anna, "talk hermit") }
+    command(anna, "e", "use ring", "w")
+    assert_equal ["Click?", "Clack.", "Click?"].map { |line| "Hermit says: #{line}" }, 3.times.map { command(anna, "talk hermit") }
+    assert_equal "Hermit says: One.", command(bob, "talk hermit") # everyone has their own story
   end
 
   def test_giving_to_players
@@ -254,7 +281,7 @@ class AdventureTest < Minitest::Test
       ["locations", { "locked" => { "w" => "key" } }], ["locations", { "locked" => { "n" => "nothing" } }], ["locations", { "dark" => "very" }],
       ["locations", { "uses" => { "key" => { "says" => "no text" } } }], ["locations", { "uses" => { "nothing" => { "text" => "" } } }],
       ["locations", { "uses" => { "key" => { "text" => "", "gives" => ["nothing"] } } }], ["locations", { "note" => 5 }], ["locations", { "uses" => { "key" => { "text" => "", "phrases" => "press" } } }],
-      ["npcs", { "aggressive" => 1 }], ["npcs", { "follows" => "yes!" }], ["npcs", { "wants" => { "key" => "please" } }],
+      ["npcs", { "says_after" => { "npc/hermit/key" => ["Hi"] } }], ["npcs", { "says_after" => { "npc/hermit/gem" => "Hi" } }], ["npcs", { "aggressive" => 1 }], ["npcs", { "follows" => "yes!" }], ["npcs", { "wants" => { "key" => "please" } }],
       ["items", { "type" => "food" }], ["items", { "type" => "armor", "protection" => 0 }], ["items", { "type" => "spaceship" }],
     ].each do |section, bad|
       world = Marshal.load(Marshal.dump(WORLD))

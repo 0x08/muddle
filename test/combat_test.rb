@@ -305,4 +305,17 @@ class CombatTest < Minitest::Test
     assert_same @sailor, anna.target
     assert_equal 8, @sailor.hitpoints
   end
+
+  def test_npcs_recover_after_winning
+    anna = join("Anna")
+    @crab.hitpoints = 2
+    @engine.send(:defeat, anna, @crab, 0)
+    assert_equal 3, @crab.hitpoints
+
+    bob = join("Bob")
+    @crab.hitpoints = 2
+    bob.target = @crab # still at it
+    @engine.send(:defeat, join("Cleo"), @crab, 0)
+    assert_equal 2, @crab.hitpoints
+  end
 end

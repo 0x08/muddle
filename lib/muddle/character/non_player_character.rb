@@ -6,6 +6,9 @@ class NonPlayerCharacter < Character
   attr_reader :drops
   # What this character tells people who talk to it, one line at a time.
   attr_reader :says
+  # What it says instead to people who have done something: key of what they
+  # did => lines. The last one that applies counts.
+  attr_reader :says_after
   # What happens when somebody gives it an item: item id => Effect.
   attr_reader :wants
   # When this character next wanders off, or returns after a defeat; managed by
@@ -17,7 +20,7 @@ class NonPlayerCharacter < Character
 
   # A defeated character returns to its home after respawn seconds. It roams
   # everywhere (true), nowhere (false) or in a list of locations, by id.
-  def initialize(id, name, description, hitpoints, location, damage: 0, respawn: 120, drops: {}, roams: true, says: [], wants: {}, aggressive: false, follows: false)
+  def initialize(id, name, description, hitpoints, location, damage: 0, respawn: 120, drops: {}, roams: true, says: [], says_after: {}, wants: {}, aggressive: false, follows: false)
     super(name, location, hitpoints)
     @id = id
     @description = description
@@ -27,9 +30,15 @@ class NonPlayerCharacter < Character
     @drops = drops
     @roams = roams
     @says = says
+    @says_after = says_after
     @wants = wants
     @aggressive = aggressive
     @follows = follows
+  end
+
+  # What this character has to say to somebody who has done these things.
+  def lines_for(done)
+    @says_after.select { |key, _| done.include?(key) }.values.last || @says
   end
 
   # Aggressive characters attack players on sight.

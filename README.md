@@ -98,6 +98,16 @@ other things that players can type instead of `use matches`.
 Locations, items, NPCs, `wants` and `uses` can have a `note`, which players find
 in their `journal` after they've seen, found, talked to or done it.
 
+NPCs can say other things to players who have given or used something. The last
+one that applies counts:
+
+    npcs:
+      gnome:
+        says: ["I'm hungry."]
+        says_after:
+          npc/gnome/mushroom: ["That was delicious."]
+          location/clearing/matches: ["It burns!"]
+
 NPCs answer people who `talk` to them if they have a list of lines, `says`.
 Everyone hears those in order, starting at the first. The optional top-level
 `story` is told to new characters.
@@ -125,6 +135,8 @@ slowly after that.
 - Defeated NPCs can leave items behind: `drops: { rum_bottle: 0.5 }` gives a
   bottle half of the time. If nobody takes it, it disappears after its `respawn`
   time or else 300 seconds.
+- NPCs that defeat a player recover at once, unless somebody else is still
+  fighting them.
 - `pvp: true` lets players attack each other.
 - Nobody can fight in a location with `safe: true`, which is a good idea for the
   start location.

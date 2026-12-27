@@ -40,6 +40,7 @@ class Configuration
     parse_locations(config["locations"])
     parse_start(config["start"])
     parse_npcs(config["npcs"])
+    check_says_after
   end
 
   def parse(filename)
@@ -129,6 +130,20 @@ class Configuration
     value = config.fetch(name, false)
     raise "#{name} of #{description} must be true or false" unless [true, false].include?(value)
     value
+  end
+
+  def texts?(value)
+    value.is_a?(Array) && value.all?(String)
+  end
+
+  # Can only be done when everything has been parsed.
+  def check_says_after
+    known = @locations.flat_map { |id, location| location.uses.keys.map { |item| "location/#{id}/#{item}" } }
+    known += @npcs.flat_map { |id, npc| npc.wants.keys.map { |item| "npc/#{id}/#{item}" } }
+    @npcs.each do |id, npc|
+      unknown = npc.says_after.keys - known
+      raise "npc #{id} says something after unknown #{unknown.join(", ")}" if unknown.any?
+    end
   end
 
   # Not necessarily wrong, but probably a mistake.
@@ -260,7 +275,11 @@ class Configuration
       drops = parse_drops(id, npc.fetch("drops", {}))
       roams = parse_roams(id, npc.fetch("roams", true))
       says = npc.fetch("says", [])
-      raise "says of npc #{id} must be a list of texts" unless says.is_a?(Array) && says.all?(String)
+      raise "says of npc #{id} must be a list of texts" unless texts?(says)
+      says_after = npc.fetch("says_after", {})
+      unless says_after.is_a?(Hash) && says_after.values.all? { |lines| texts?(lines) && lines.any? }
+        raise "says_after of npc #{id} must have a list of texts for everything"
+      end
       if npc["location"].nil?
         raise "missing npc location"
       end
@@ -268,7 +287,7 @@ class Configuration
       if location.nil?
         raise UnknownLocationError.new("unknown npc location #{npc["location"]}")
       end
-      n = NonPlayerCharacter.new(id, name, description, hitpoints, location, damage: damage, respawn: respawn, drops: drops, roams: roams, says: says,
+      n = NonPlayerCharacter.new(id, name, description, hitpoints, location, damage: damage, respawn: respawn, drops: drops, roams: roams, says: says, says_after: says_after,
                                                                              wants: parse_effects("npc/#{id}", npc.fetch("wants", {}), "says", takes: true),
                                                                              aggressive: flag(npc, "aggressive", "npc #{id}"), follows: flag(npc, "follows", "npc #{id}"))
       add_note("npc/#{id}", npc)

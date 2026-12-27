@@ -12,11 +12,12 @@ class Player < Character
   attr_accessor :client, :disconnected_at
   # Whether this character has yet to enter the world for the first time.
   attr_accessor :newcomer
-  # How many lines of each NPC this player has heard, by the NPC's id.
+  # How many times this player has heard each list of lines of an NPC.
   attr_reader :heard
   # The id of the location this player was in before.
   attr_accessor :came_from
-  # Keys of the notes in the journal, and of things that can be done only once.
+  # Keys of the notes in the journal, and of the things this player has given
+  # and used, see Effect.
   attr_reader :notes, :done
   # How the player is known, or nil.
   attr_accessor :title

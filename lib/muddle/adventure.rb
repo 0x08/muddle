@@ -120,7 +120,7 @@ module Adventure
 
   def perform(effect, key, player, item, speaker: nil)
     return tell("You have already done that.", player) if effect.once && player.done.include?(key)
-    player.done << key if effect.once
+    player.done << key unless player.done.include?(key)
     consume(item, player) if effect.takes
     text = speaker ? "#{speaker} says: #{effect.text}" : effect.text
     tell(text, player, style: speaker ? "speech" : "normal")

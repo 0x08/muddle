@@ -11,6 +11,8 @@ module Combat
   # how much of a head start people get when they run.
   NOTICE_SECONDS = 3
   CHASE_SECONDS = 2
+  # Below this part of their health, players are reminded of their food.
+  HURT = 0.5
 
   private
 
@@ -100,10 +102,18 @@ module Combat
       return
     end
     damage = [@random.rand(BLOW_DAMAGE) + attacker.damage - victim.protection, 1].max
-    victim.hitpoints = [victim.hitpoints - damage, 0].max
+    before = victim.hitpoints
+    victim.hitpoints = [before - damage, 0].max
     tell("You hit #{victim} for #{damage}. #{condition(victim)}", attacker)
     tell("#{attacker} hits you for #{damage}. Your health is #{victim.hitpoints} of #{victim.max_hitpoints}.", victim, style: "hurt")
-    defeat(victim, attacker, now) if victim.hitpoints.zero?
+    return defeat(victim, attacker, now) if victim.hitpoints.zero?
+    limit = victim.max_hitpoints * HURT
+    suggest_food(victim) if victim.is_a?(Player) && before > limit && victim.hitpoints <= limit
+  end
+
+  def suggest_food(player)
+    food = player.inventory.grep(Food).max_by(&:heals) or return
+    tell("You are getting badly hurt. You could eat or drink something: #{food}.", player, style: "event")
   end
 
   def defeat(victim, attacker, now)
@@ -112,7 +122,10 @@ module Combat
     tell("You have defeated #{victim}!", attacker)
     tell("You are defeated by #{attacker}.", victim, style: "hurt")
     announce("#{attacker} has defeated #{victim}!", victim.location, except: [attacker, victim])
-    victim.is_a?(Player) ? wake_up(victim) : vanish(victim, now)
+    return vanish(victim, now) unless victim.is_a?(Player)
+    # Nobody gets to wear down an NPC by coming back again and again.
+    attacker.hitpoints = attacker.max_hitpoints if attacker.is_a?(NonPlayerCharacter) && attacker_of(attacker).nil?
+    wake_up(victim)
   end
 
   # Defeated players may lose something where they fell, and start again.

@@ -310,12 +310,12 @@ class MuddleEngine
       tell("Just say something. #{character} can hear you.", player)
     elsif fighting?(character)
       tell("#{character} is in no mood to talk.", player)
-    elsif character.says.empty?
+    elsif (lines = character.lines_for(player.done)).empty?
       tell("#{character} doesn't answer.", player)
     else
       announce("#{player} talks to #{character}.", player.location, except: player)
-      line = character.says[player.heard[character.id] % character.says.size]
-      player.heard[character.id] += 1
+      line = lines[player.heard[[character.id, lines]] % lines.size]
+      player.heard[[character.id, lines]] += 1
       tell("#{character} says: #{line}", player, style: "speech")
       add_note(player, "npc/#{character.id}")
     end
