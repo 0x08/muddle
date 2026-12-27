@@ -40,7 +40,7 @@ class Configuration
     parse_locations(config["locations"])
     parse_start(config["start"])
     parse_npcs(config["npcs"])
-    check_says_after
+    check_reactions
   end
 
   def parse(filename)
@@ -136,13 +136,23 @@ class Configuration
     value.is_a?(Array) && value.all?(String)
   end
 
+  def parse_descriptions(description, config)
+    after = config.fetch("description_after", {})
+    unless after.is_a?(Hash) && texts?(after.values)
+      raise "description_after of #{description} must have a text for everything"
+    end
+    after
+  end
+
   # Can only be done when everything has been parsed.
-  def check_says_after
+  def check_reactions
     known = @locations.flat_map { |id, location| location.uses.keys.map { |item| "location/#{id}/#{item}" } }
     known += @npcs.flat_map { |id, npc| npc.wants.keys.map { |item| "npc/#{id}/#{item}" } }
-    @npcs.each do |id, npc|
-      unknown = npc.says_after.keys - known
-      raise "npc #{id} says something after unknown #{unknown.join(", ")}" if unknown.any?
+    reactions = @locations.to_h { |id, location| ["location #{id}", location.description_after.keys] }
+    reactions.merge!(@npcs.to_h { |id, npc| ["npc #{id}", npc.says_after.keys + npc.description_after.keys] })
+    reactions.each do |name, keys|
+      unknown = keys - known
+      raise "#{name} reacts to unknown #{unknown.join(", ")}" if unknown.any?
     end
   end
 
@@ -239,7 +249,8 @@ class Configuration
           end
         end
       end
-      l = Location.new(id, name, description, to, items, safe: safe, dark: dark, uses: uses)
+      l = Location.new(id, name, description, to, items, safe: safe, dark: dark, uses: uses,
+                                                         description_after: parse_descriptions("location #{id}", location))
       @logger.info("configured location: #{l}")
       @locations[id] = l
     end
@@ -287,7 +298,7 @@ class Configuration
       if location.nil?
         raise UnknownLocationError.new("unknown npc location #{npc["location"]}")
       end
-      n = NonPlayerCharacter.new(id, name, description, hitpoints, location, damage: damage, respawn: respawn, drops: drops, roams: roams, says: says, says_after: says_after,
+      n = NonPlayerCharacter.new(id, name, description, hitpoints, location, damage: damage, respawn: respawn, drops: drops, roams: roams, says: says, says_after: says_after, description_after: parse_descriptions("npc #{id}", npc),
                                                                              wants: parse_effects("npc/#{id}", npc.fetch("wants", {}), "says", takes: true),
                                                                              aggressive: flag(npc, "aggressive", "npc #{id}"), follows: flag(npc, "follows", "npc #{id}"))
       add_note("npc/#{id}", npc)

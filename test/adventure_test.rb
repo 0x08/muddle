@@ -40,7 +40,7 @@ class AdventureTest < Minitest::Test
       "hall" => { "name" => "Hall", "to" => { "n" => "cave", "e" => "vault", "s" => "yard" }, "locked" => { "e" => "key" },
                   "items" => %w[lamp key gem pie cake vest shirt] },
       "cave" => { "name" => "Cave", "to" => { "s" => "hall", "w" => "vault" }, "dark" => true, "note" => "A cave!" },
-      "vault" => { "name" => "Vault", "to" => { "w" => "hall" },
+      "vault" => { "name" => "Vault", "description" => "Shut.", "description_after" => { "location/vault/ring" => "Open." }, "to" => { "w" => "hall" },
                    "uses" => { "ring" => { "text" => "Click.", "phrases" => ["Press the button"], "once" => true, "title" => "the clicker", "announces" => "{player} clicked!", "note" => "Clicked!" } } },
       "yard" => { "name" => "Yard", "to" => { "n" => "hall", "s" => "shrine", "e" => "field" } },
       "field" => { "name" => "Field", "to" => { "w" => "yard" } },
@@ -49,7 +49,8 @@ class AdventureTest < Minitest::Test
     "npcs" => {
       "hermit" => { "name" => "Hermit", "hitpoints" => 5, "location" => "hall", "roams" => false,
                     "wants" => { "gem" => { "says" => "Shiny!", "gives" => ["ring"] } },
-                    "says" => ["One.", "Two."], "says_after" => { "npc/hermit/gem" => ["Thanks!"], "location/vault/ring" => ["Click?", "Clack."] } },
+                    "says" => ["One.", "Two."], "says_after" => { "npc/hermit/gem" => ["Thanks!"], "location/vault/ring" => ["Click?", "Clack."] },
+                    "description" => "Grumpy.", "description_after" => { "npc/hermit/gem" => "Happy." } },
     },
   }.freeze
 
@@ -202,7 +203,13 @@ class AdventureTest < Minitest::Test
     assert_equal "Hermit says: One.", command(anna, "talk hermit")
     command(anna, "get gem", "get key", "give gem to hermit")
     2.times { assert_equal "Hermit says: Thanks!", command(anna, "talk hermit") }
-    command(anna, "e", "use ring", "w")
+    assert_match(/\AHappy\./, command(anna, "look hermit"))
+    assert_match(/\AGrumpy\./, command(bob, "look hermit"))
+    command(anna, "e")
+    assert_equal "Shut.", anna.client.room[:description]
+    command(anna, "use ring", "look")
+    assert_equal "Open.", anna.client.room[:description]
+    command(anna, "w")
     assert_equal ["Click?", "Clack.", "Click?"].map { |line| "Hermit says: #{line}" }, 3.times.map { command(anna, "talk hermit") }
     assert_equal "Hermit says: One.", command(bob, "talk hermit") # everyone has their own story
   end
@@ -280,7 +287,8 @@ class AdventureTest < Minitest::Test
     [
       ["locations", { "locked" => { "w" => "key" } }], ["locations", { "locked" => { "n" => "nothing" } }], ["locations", { "dark" => "very" }],
       ["locations", { "uses" => { "key" => { "says" => "no text" } } }], ["locations", { "uses" => { "nothing" => { "text" => "" } } }],
-      ["locations", { "uses" => { "key" => { "text" => "", "gives" => ["nothing"] } } }], ["locations", { "note" => 5 }], ["locations", { "uses" => { "key" => { "text" => "", "phrases" => "press" } } }],
+      ["locations", { "uses" => { "key" => { "text" => "", "gives" => ["nothing"] } } }], ["locations", { "note" => 5 }], ["locations", { "description_after" => { "location/hall/key" => "Hi" } }],
+      ["locations", { "description_after" => { "npc/hermit/gem" => 1 } }], ["npcs", { "description_after" => "Hi" }], ["locations", { "uses" => { "key" => { "text" => "", "phrases" => "press" } } }],
       ["npcs", { "says_after" => { "npc/hermit/key" => ["Hi"] } }], ["npcs", { "says_after" => { "npc/hermit/gem" => "Hi" } }], ["npcs", { "aggressive" => 1 }], ["npcs", { "follows" => "yes!" }], ["npcs", { "wants" => { "key" => "please" } }],
       ["items", { "type" => "food" }], ["items", { "type" => "armor", "protection" => 0 }], ["items", { "type" => "spaceship" }],
     ].each do |section, bad|

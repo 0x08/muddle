@@ -1,4 +1,8 @@
+require_relative "../reactive"
+
 class Location
+  include Reactive
+
   DIRECTIONS = {
     "n" => "north", "e" => "east", "s" => "south", "w" => "west",
     "ne" => "northeast", "se" => "southeast", "sw" => "southwest", "nw" => "northwest",
@@ -20,7 +24,7 @@ class Location
   # What happens when somebody uses an item here: item id => Effect.
   attr_reader :uses
 
-  def initialize(id, name, description, exits, items = [], safe: false, dark: false, uses: {})
+  def initialize(id, name, description, exits, items = [], safe: false, dark: false, uses: {}, description_after: {})
     @id = id
     @name = name
     @description = description
@@ -29,6 +33,7 @@ class Location
     @safe = safe
     @dark = dark
     @uses = uses
+    @description_after = description_after
   end
 
   # Nobody can fight in a safe location.

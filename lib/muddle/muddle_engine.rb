@@ -246,7 +246,8 @@ class MuddleEngine
     things += player.location.items + characters_in(player.location) if lit?(player.location)
     thing = find(things, query)
     if thing
-      description = thing.description.to_s.empty? ? "You see nothing special." : thing.description
+      description = thing.is_a?(Reactive) ? thing.description_for(player) : thing.description
+      description = "You see nothing special." if description.to_s.empty?
       extra = thing.is_a?(Character) ? condition(thing) : thing.details
       description += " #{extra}" if extra
       tell(description, player)
@@ -310,7 +311,7 @@ class MuddleEngine
       tell("Just say something. #{character} can hear you.", player)
     elsif fighting?(character)
       tell("#{character} is in no mood to talk.", player)
-    elsif (lines = character.lines_for(player.done)).empty?
+    elsif (lines = character.lines_for(player)).empty?
       tell("#{character} doesn't answer.", player)
     else
       announce("#{player} talks to #{character}.", player.location, except: player)
@@ -407,7 +408,7 @@ class MuddleEngine
     player.deliver(
       type: "room",
       name: location.name,
-      description: location.description,
+      description: location.description_for(player),
       safe: location.safe?,
       exits: describe_exits(player, location.exits),
       items: location.items.map(&:name),

@@ -98,8 +98,8 @@ other things that players can type instead of `use matches`.
 Locations, items, NPCs, `wants` and `uses` can have a `note`, which players find
 in their `journal` after they've seen, found, talked to or done it.
 
-NPCs can say other things to players who have given or used something. The last
-one that applies counts:
+NPCs can say other things to players who have given or used something, and places
+can look different to them. The last one that applies counts:
 
     npcs:
       gnome:
@@ -107,6 +107,13 @@ one that applies counts:
         says_after:
           npc/gnome/mushroom: ["That was delicious."]
           location/clearing/matches: ["It burns!"]
+    locations:
+      square:
+        description: "The shutters are closed."
+        description_after:
+          location/clearing/matches: "The shutters are open."
+
+`description_after` works for NPCs too.
 
 NPCs answer people who `talk` to them if they have a list of lines, `says`.
 Everyone hears those in order, starting at the first. The optional top-level
