@@ -47,12 +47,13 @@ module Combat
   def fight(now)
     everyone.each do |character|
       look_for_a_fight(character, now) if character.is_a?(NonPlayerCharacter) && character.aggressive?
-      next if character.target.nil?
       if in_reach?(character, character.target)
         character.chases_at = nil if character.is_a?(NonPlayerCharacter)
       else
-        next if chase(character, now)
+        next if character.target && chase(character, now)
+        # Whoever is still being attacked, fights back.
         character.target = attacker_of(character)
+        tell("You turn to #{character.target}.", character) if character.target
       end
       next if character.target.nil? || now < (character.next_blow_at || now)
       character.next_blow_at = now + BLOW_SECONDS
@@ -170,7 +171,7 @@ module Combat
   end
 
   def in_reach?(character, other)
-    character.location && character.location.equal?(other.location) && reachable?(character) && reachable?(other)
+    character.location && character.location.equal?(other&.location) && reachable?(character) && reachable?(other)
   end
 
   # Nobody gets hurt while their connection is down.

@@ -280,4 +280,29 @@ class CombatTest < Minitest::Test
       assert_equal 2, items.size # the configured ones are unique and stay
     end
   end
+
+  def test_fighting_on_against_the_next_attacker
+    start(npcs: {
+            "bat" => { "name" => "Bat", "hitpoints" => 2, "location" => "cave", "aggressive" => true },
+            "hound" => { "name" => "Hound", "hitpoints" => 6, "location" => "cave", "aggressive" => true },
+          })
+    anna = join("Anna")
+    pass(0, 30)
+    assert_includes texts(anna), "You have defeated Bat!"
+    assert_includes texts(anna), "You turn to Hound."
+    assert_includes texts(anna), "You have defeated Hound!"
+    assert_nil anna.target
+    assert_equal "Cave", anna.location.name
+  end
+
+  def test_returning_to_a_fight
+    anna = join("Anna")
+    @engine.command(anna, "attack sailor")
+    @engine.tick(0)
+    @engine.command(anna, "go beach")
+    @engine.command(anna, "go cave") # before the sailor notices
+    pass(0.5, 3)
+    assert_same @sailor, anna.target
+    assert_equal 8, @sailor.hitpoints
+  end
 end
