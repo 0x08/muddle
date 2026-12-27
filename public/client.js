@@ -1,34 +1,107 @@
 "use strict";
 
-const log = document.getElementById("log");
-const label = document.getElementById("label");
-const input = document.getElementById("input");
+const $ = (id) => document.getElementById(id);
+const log = $("log");
+const input = $("input");
 const MAX_LINES = 500;
 
-// sessionStorage belongs to one tab: a reload resumes the same character,
-// while a second tab can play somebody else.
+// sessionStorage belongs to one tab: a reload continues the game, while
+// another tab can log in to another account.
 const session = {
   get token() { return sessionStorage.getItem("token"); },
-  get name() { return sessionStorage.getItem("name"); },
-  save(name, token) {
-    sessionStorage.setItem("name", name);
-    sessionStorage.setItem("token", token);
-  },
-  clear() { sessionStorage.clear(); },
+  set token(value) { sessionStorage.setItem("token", value); },
+  clear() { sessionStorage.removeItem("token"); },
 };
 
 let socket = null;
-// "name": waiting for a name; "connecting": joining or resuming; "playing"
-let state = "name";
+let page = null; // "login", "menu" or "game"
+let connected = false; // logged in, with a working connection
+let registering = !localStorage.getItem("returning"); // new here?
 let retryDelay = 1000;
 let retryTimer = null;
 const history = [];
 let historyIndex = 0;
 
+// Pages
+
+function show(name) {
+  if (page === name) return;
+  page = name;
+  for (const id of ["login", "menu", "game"]) $(id).hidden = id !== name;
+  const first = { login: $("account"), menu: $("character"), game: input }[name];
+  first.focus();
+}
+
+function setStatus(text) {
+  $("status").textContent = text;
+}
+
+function setBusy(busy) {
+  for (const button of document.querySelectorAll(".page button")) button.disabled = busy;
+}
+
+function showLogin() {
+  $("login-title").textContent = registering ? "Welcome to Muddle. Create an account to play." : "Welcome back to Muddle";
+  $("login-button").textContent = registering ? "Create account" : "Log in";
+  $("login-switch").textContent = registering ? "I already have an account" : "I'm new here";
+  $("password").autocomplete = registering ? "new-password" : "current-password";
+  $("repeat-row").hidden = !registering;
+  $("repeat").required = registering;
+  show("login");
+}
+
+function showMenu(menu) {
+  $("characters").replaceChildren(...menu.characters.map(characterRow));
+  $("create-form").hidden = menu.full;
+  $("character").value = "";
+  show("menu");
+  const play = $("characters").querySelector("button");
+  if (play) play.focus();
+}
+
+function characterRow(character) {
+  const row = element("li");
+  const line = element("div", "row");
+  const who = element("span", "who", character.name);
+  who.append(element("span", "where", character.location));
+  const play = button("Play", "primary", () => request({ type: "play", name: character.name }));
+  play.setAttribute("aria-label", `Play ${character.name}`);
+  const rename = button("Rename", "", () => {
+    const form = element("form", "row");
+    const name = element("input");
+    name.value = character.name;
+    name.maxLength = 20;
+    name.required = true;
+    name.setAttribute("aria-label", `New name for ${character.name}`);
+    const save = element("button", "primary", "Save");
+    const cancel = button("Cancel", "", () => { row.replaceChildren(line); rename.focus(); });
+    form.append(name, save, cancel);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      request({ type: "rename", name: character.name, to: name.value.trim() });
+    });
+    row.replaceChildren(form);
+    name.select();
+  });
+  rename.setAttribute("aria-label", `Rename ${character.name}`);
+  line.append(who, play, rename);
+  row.append(line);
+  return row;
+}
+
+// The game
+
 function element(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function button(text, className, action) {
+  const node = element("button", className, text);
+  node.type = "button";
+  node.addEventListener("click", action);
   return node;
 }
 
@@ -51,23 +124,21 @@ function printRoom(room) {
   const exits = element("p", "", room.exits.length ? "Exits: " : "There is no way out.");
   room.exits.forEach((exit, index) => {
     if (index) exits.append(", ");
-    const button = element("button", "", exit.name);
-    button.type = "button";
-    button.addEventListener("click", () => {
+    exits.append(button(exit.name, "", () => {
       run(`go ${exit.id}`, `go ${exit.name}`);
       input.focus();
-    });
-    exits.append(button);
+    }));
   });
   nodes.push(exits);
   print(...nodes);
 }
 
-function setState(value) {
-  state = value;
-  label.textContent = { name: "name", connecting: "...", playing: ">" }[state];
-  label.setAttribute("aria-label", { name: "Your name", connecting: "Connecting", playing: "Command" }[state]);
+function run(command, shown = command) {
+  printLine(`> ${shown}`, "command");
+  send({ type: "command", text: command });
 }
+
+// The connection
 
 function send(message) {
   if (!socket || socket.readyState !== WebSocket.OPEN) return false;
@@ -75,16 +146,15 @@ function send(message) {
   return true;
 }
 
-function run(command, shown = command) {
-  printLine(`> ${shown}`, "command");
-  if (state !== "playing" || !send({ type: "command", text: command })) {
-    printLine("You aren't connected.", "error");
-  }
+// Sends something from the login page or the menu, which wait for the answer.
+function request(message) {
+  setStatus("");
+  setBusy(true);
+  if (!send(message)) connect(message);
 }
 
 function connect(firstMessage) {
   clearTimeout(retryTimer);
-  setState("connecting");
   if (socket) socket.close();
   const scheme = location.protocol === "https:" ? "wss:" : "ws:";
   const current = new WebSocket(`${scheme}//${location.host}/ws`);
@@ -94,36 +164,57 @@ function connect(firstMessage) {
     if (socket === current) receive(JSON.parse(event.data));
   });
   current.addEventListener("close", () => {
-    if (socket !== current) return;
-    socket = null;
-    if (session.token) {
-      if (state === "playing") printLine("Connection lost. Reconnecting...", "error");
-      setState("connecting");
-      retryTimer = setTimeout(resume, retryDelay);
-      retryDelay = Math.min(retryDelay * 2, 15000);
-    } else if (state === "connecting") {
-      setState("name");
-      printLine("Can't reach the server. Try again in a moment.", "error");
-    }
+    if (socket === current) connectionLost();
   });
+}
+
+function connectionLost() {
+  socket = null;
+  if (session.token) {
+    if (connected && page === "game") printLine("Connection lost. Reconnecting...", "error");
+    if (page !== "game") setStatus("Reconnecting...");
+    setBusy(true);
+    connected = false;
+    retryTimer = setTimeout(resume, retryDelay);
+    retryDelay = Math.min(retryDelay * 2, 15000);
+  } else {
+    if ($("login-button").disabled) setStatus("Can't reach the server. Try again in a moment.");
+    setBusy(false);
+  }
 }
 
 function resume() {
   connect({ type: "resume", token: session.token });
 }
 
-function join(name) {
-  const message = { type: "join", name };
-  setState("connecting");
-  if (!send(message)) connect(message);
+function endSession(text) {
+  session.clear();
+  connected = false;
+  log.replaceChildren();
+  history.length = historyIndex = 0;
+  showLogin();
+  setStatus(text);
 }
 
 function receive(event) {
   switch (event.type) {
     case "welcome":
-      session.save(event.name, event.token);
+      session.token = event.token;
+      localStorage.setItem("returning", "yes");
+      registering = false;
+      connected = true;
       retryDelay = 1000;
-      setState("playing");
+      $("account-name").textContent = event.account;
+      $("password").value = $("repeat").value = "";
+      setStatus("");
+      break;
+    case "menu":
+      showMenu(event);
+      break;
+    case "playing":
+      if (log.dataset.character !== event.name) log.replaceChildren();
+      log.dataset.character = event.name;
+      show("game");
       break;
     case "room":
       printRoom(event);
@@ -131,47 +222,60 @@ function receive(event) {
     case "message":
       printLine(event.text, event.style);
       break;
-    case "error": {
-      // The server restarted or we were away too long: start again by ourselves.
-      const name = session.name;
-      session.clear();
-      setState("name");
-      if (event.code === "unknown_session" && name) {
-        printLine("Your old session has ended, so you start again.", "system");
-        join(name);
-      } else {
-        printLine(event.text, "error");
-      }
+    case "error":
+      if (event.code === "unknown_session") endSession(event.text);
+      else setStatus(event.text);
+      break;
+    case "closed": {
+      const old = socket;
+      socket = null;
+      old.close();
+      endSession(event.text);
       break;
     }
-    case "closed":
-      session.clear();
-      setState("name");
-      socket.close();
-      socket = null;
-      printLine(event.text, "system");
-      printLine("Enter a name to play again.", "system");
-      break;
   }
+  if (event.type !== "welcome") setBusy(false);
 }
 
-document.getElementById("prompt").addEventListener("submit", (event) => {
+// What people do
+
+$("login-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const password = $("password").value;
+  if (registering && password !== $("repeat").value) {
+    setStatus("The two passwords are different.");
+    return;
+  }
+  request({ type: registering ? "register" : "login", account: $("account").value.trim(), password });
+});
+
+$("login-switch").addEventListener("click", () => {
+  registering = !registering;
+  setStatus("");
+  showLogin();
+  $("account").focus();
+});
+
+$("create-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  request({ type: "create", name: $("character").value.trim() });
+});
+
+$("logout").addEventListener("click", () => request({ type: "logout" }));
+
+$("prompt").addEventListener("submit", (event) => {
   event.preventDefault();
   const text = input.value.trim();
   if (!text) return;
-  if (state === "connecting") {
+  log.scrollTop = log.scrollHeight;
+  if (!connected) {
     printLine("Still connecting, one moment...", "system");
     return;
   }
   input.value = "";
-  log.scrollTop = log.scrollHeight;
-  if (state === "playing") {
-    history.push(text);
-    historyIndex = history.length;
-    run(text);
-  } else {
-    join(text);
-  }
+  history.push(text);
+  historyIndex = history.length;
+  run(text);
 });
 
 input.addEventListener("keydown", (event) => {
@@ -187,9 +291,9 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !socket && session.token) resume();
 });
 
-printLine("Welcome to Muddle.", "system");
 if (session.token) {
+  setStatus("Connecting...");
   resume();
 } else {
-  printLine("What is your name?", "system");
+  showLogin();
 }

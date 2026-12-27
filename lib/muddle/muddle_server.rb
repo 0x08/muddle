@@ -12,7 +12,7 @@ require_relative "client"
 #
 # Everything runs in one thread. Connections only put messages in the inbox;
 # the game loop takes them out one by one and is the only code that touches the
-# engine, so the engine needs no locks.
+# lobby and the engine, so those need no locks.
 class MuddleServer
   TICK_SECONDS = 0.5
   # How long the last messages get to go out when stopping.
@@ -22,6 +22,8 @@ class MuddleServer
   MAX_FRAME_BYTES = 4096
   STALLED_SECONDS = 10
   SAVE_SECONDS = 10
+  # Passwords waiting to be processed, at about 0.4 seconds each.
+  MAX_JOBS = 20
 
   PUBLIC_DIRECTORY = File.expand_path("../../public", __dir__)
   FILES = {
@@ -65,14 +67,16 @@ class MuddleServer
     Process.clock_gettime(Process::CLOCK_MONOTONIC)
   end
 
-  def initialize(engine, host: "0.0.0.0", port: 8080, silence_seconds: 60, state_file: nil, logger: Logger.new($stdout))
-    @engine = engine
+  def initialize(lobby, host: "0.0.0.0", port: 8080, silence_seconds: 60, state_file: nil, logger: Logger.new($stdout))
+    @lobby = lobby
+    @lobby.background = method(:in_background)
     # Browsers answer pings by themselves, so a silent connection is a dead one.
     @silence_seconds = silence_seconds
     @state_file = state_file
     @url = "http://#{host}:#{port}"
     @logger = logger
     @inbox = Thread::Queue.new
+    @jobs = Thread::Queue.new
     @last_tick = nil
     @sessions = {}.compare_by_identity # client => queue that ends its session
     @files = FILES.transform_values do |file, type|
@@ -94,13 +98,14 @@ class MuddleServer
   # Starts the game loop and the web server in the background.
   def start(parent)
     if (state = @state_file&.load)
-      @engine.restore(state, self.class.now)
+      @lobby.restore(state, self.class.now)
     end
     endpoint = Async::HTTP::Endpoint.parse(@url, protocol: Async::HTTP::Protocol::HTTP11)
     bound = endpoint.bound
     @last_tick = self.class.now
     @serving = parent.async do |task|
       task.async { run_game_loop }
+      task.async { run_jobs }
       task.async { loop { @inbox.push([:tick]); sleep(TICK_SECONDS) } }
       task.async { loop { sleep(SAVE_SECONDS); @inbox.push([:save]) } } if @state_file
       Async::HTTP::Server.new(method(:call), bound, protocol: endpoint.protocol, scheme: endpoint.scheme).run
@@ -151,17 +156,21 @@ class MuddleServer
       begin
         now = self.class.now
         case action
-        when :receive then @engine.receive(*arguments, now)
-        when :disconnect then @engine.disconnect(*arguments, now)
+        when :receive then @lobby.receive(*arguments, now)
+        when :disconnect then @lobby.disconnect(*arguments, now)
+        when :job_done
+          done, result = arguments
+          done.call(result)
         when :shutdown
-          @engine.shutdown
+          @lobby.shutdown
           @sessions.each_key(&:close) # those who hadn't joined yet
           save
         when :save then save
         when :tick
-          @engine.tick(now)
+          @lobby.tick(now)
           @last_tick = now
         end
+        save if @lobby.accounts_changed?
       rescue => e
         # One broken command shouldn't end the game for everybody.
         @logger.error("#{action} failed: #{e.full_message(highlight: false)}")
@@ -169,8 +178,30 @@ class MuddleServer
     end
   end
 
+  # Does slow work without holding up the game loop, which gets the result.
+  def in_background(work, &done)
+    if @jobs.size >= MAX_JOBS
+      @inbox.push([:job_done, done, nil])
+    else
+      @jobs.push([work, done])
+    end
+  end
+
+  # One at a time, so passwords never take more than one processor or 32 MB.
+  def run_jobs
+    while (work, done = @jobs.pop)
+      result = begin
+          Thread.new { work.call }.tap { |t| t.report_on_exception = false }.value
+        rescue => e
+          @logger.error("background job failed: #{e.class}")
+          nil
+        end
+      @inbox.push([:job_done, done, result])
+    end
+  end
+
   def save
-    @state_file&.save(@engine.state)
+    @state_file&.save(@lobby.state)
   end
 
   # Handles one browser. The session is over as soon as reading, writing or
@@ -194,8 +225,8 @@ class MuddleServer
     finished.pop
   ensure
     @sessions.delete(client)
-    @inbox.push([:disconnect, client])
     client.close
+    @inbox.push([:disconnect, client])
     tasks&.each(&:stop)
   end
 

@@ -13,7 +13,7 @@ class MuddleServerTest < Minitest::Test
     configuration = Configuration.new(logger: logger)
     configuration.parse(File.expand_path("../config/muddle.yaml", __dir__))
     engine = MuddleEngine.new(configuration, logger: logger)
-    server = MuddleServer.new(engine, host: "127.0.0.1", port: port, logger: logger, **options)
+    server = MuddleServer.new(Lobby.new(engine, logger: logger), host: "127.0.0.1", port: port, logger: logger, **options)
     Sync do |task|
       server.start(task)
       task.with_timeout(10) { yield port, server }
@@ -33,6 +33,15 @@ class MuddleServerTest < Minitest::Test
     connection.flush
   end
 
+  def join(connection, name)
+    transmit(connection, type: "register", account: name, password: "password of #{name}")
+    receive_until(connection) { |e| e["type"] == "menu" }
+    transmit(connection, type: "create", name: name)
+    receive_until(connection) { |e| e["type"] == "menu" }
+    transmit(connection, type: "play", name: name)
+    receive_until(connection) { |e| e["type"] == "room" }
+  end
+
   def receive_until(connection)
     while (message = connection.read)
       event = JSON.parse(message.buffer)
@@ -44,11 +53,9 @@ class MuddleServerTest < Minitest::Test
   def test_two_players_talk
     with_server do |port|
       play(port) do |anna|
-        transmit(anna, type: "join", name: "Anna")
-        receive_until(anna) { |e| e["type"] == "room" }
+        join(anna, "Anna")
         play(port) do |bob|
-          transmit(bob, type: "join", name: "Bob")
-          receive_until(bob) { |e| e["type"] == "room" }
+          join(bob, "Bob")
           transmit(bob, type: "command", text: "say ahoy")
           assert receive_until(anna) { |e| e["text"] == "Bob says: ahoy" }
         end
@@ -81,8 +88,7 @@ class MuddleServerTest < Minitest::Test
         end
       end
       play(port) do |anna|
-        transmit(anna, type: "join", name: "Anna")
-        assert receive_until(anna) { |e| e["type"] == "welcome" }
+        assert join(anna, "Anna")
       end
     end
   end
@@ -99,8 +105,7 @@ class MuddleServerTest < Minitest::Test
   def test_silent_connections_are_dropped
     with_server(silence_seconds: 0.6) do |port|
       play(port) do |anna|
-        transmit(anna, type: "join", name: "Anna")
-        receive_until(anna) { |e| e["type"] == "room" }
+        join(anna, "Anna")
         answering = Async { receive_until(anna) { |e| e["text"] == "never" } }
         socket = raw_websocket(port)
         pings, close = socket.read.b.split("\x88".b, 2)
@@ -118,6 +123,20 @@ class MuddleServerTest < Minitest::Test
       socket = raw_websocket(port)
       server.stop
       assert_equal "\x88\x02\x03\xE8".b, socket.read.b, "expected exactly one close frame"
+    end
+  end
+
+  # Browsers that leave while their password is being processed mustn't stay
+  # behind as connected.
+  def test_leaving_during_registration
+    with_server do |port|
+      play(port) { |c| transmit(c, type: "register", account: "Anna", password: "password of Anna") }
+      play(port) do |connection|
+        transmit(connection, type: "register", account: "Bob", password: "password of Bob")
+        receive_until(connection) { |e| e["type"] == "menu" }
+        transmit(connection, type: "logout")
+        assert receive_until(connection) { |e| e["type"] == "closed" }
+      end
     end
   end
 end

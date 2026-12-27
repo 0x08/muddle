@@ -13,7 +13,7 @@ class StateFileTest < Minitest::Test
       file = StateFile.new(path)
       file.save("npcs" => { "sailor" => "beach" })
       file.save("npcs" => { "sailor" => "north_beach" })
-      assert_equal({ "version" => 1, "npcs" => { "sailor" => "north_beach" } }, StateFile.new(path).load)
+      assert_equal({ "version" => 2, "npcs" => { "sailor" => "north_beach" } }, StateFile.new(path).load)
       assert_equal 0o600, File.stat(path).mode & 0o777
       assert_equal [path], Dir.glob("#{File.dirname(path)}/*")
     end
@@ -21,7 +21,7 @@ class StateFileTest < Minitest::Test
 
   def test_unusable_files_are_refused
     with_path do |path|
-      ["", "version: 2", "just text", "a: [", "--- !ruby/object:Object {}"].each do |content|
+      ["", "version: 3", "just text", "a: [", "--- !ruby/object:Object {}"].each do |content|
         File.write(path, content)
         assert_raises(StandardError, content) { StateFile.new(path).load }
         assert_equal content, File.read(path)

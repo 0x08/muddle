@@ -30,16 +30,27 @@ The world is a YAML file with `locations`, `items` and `npcs`; see
 `config/muddle.yaml`. New players appear in the location named by the optional
 `start` key, or else in the first one.
 
+## Accounts
+
+People create an account the first time they connect. An account has up to 5
+characters, of which one can play at a time; logging in somewhere else ends the
+earlier connection. Characters keep their belongings and their place in the
+world, and can be renamed from the menu (type `quit` to get there).
+
 ## The saved world
 
-With `MUDDLE_STATE` set, the world is saved there every 10 seconds and when
-stopping: who is playing, and where everyone and everything is. After a restart,
-players have a minute to reconnect, and their browsers do so by themselves.
-Players who leave or don't come back in time drop what they carried.
+With `MUDDLE_STATE` set, everything is saved there every 10 seconds, when
+stopping and whenever an account changes: accounts, characters, and where
+everyone and everything is. Browsers reconnect by themselves after a restart.
+
+Passwords are stored as salted scrypt hashes and sessions as digests, so
+neither can be read from the file. Still keep it private: weak passwords can be
+guessed from their hash.
 
 You can change the world file between restarts: new things appear, removed
-things disappear, and the rest stays where it was. Delete the state file to
-start afresh.
+things disappear, and the rest stays where it was. To reset the
+world but keep the accounts, stop the server and remove `npcs` and `items` from
+the state file.
 
 ## Running it in a cluster
 
@@ -48,5 +59,5 @@ start afresh.
 - Mount a persistent volume on `/data`, with `fsGroup: 10001`.
 - `GET /healthz` works as liveness and readiness probe.
 - The container runs as a non-root user and only writes to `/data`.
-- There are no accounts or passwords. Put HTTPS in front with an ingress that
-  allows WebSockets on `/ws`.
+- Put HTTPS in front with an ingress that allows WebSockets on `/ws`. Without
+  it, passwords cross the network in plain text.

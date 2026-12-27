@@ -1,15 +1,13 @@
-require "digest"
 require "logger"
-require "securerandom"
 require_relative "character/player"
 
-# The game itself. It knows nothing about networking: a "client" is any object
-# with deliver(event) and close, where an event is a hash with a :type.
+# The game itself. It knows nothing about accounts (see Lobby) or networking: a
+# "client" is any object with deliver(event), where an event is a hash with a
+# :type.
 #
 # The engine isn't thread safe. Everything must be called from one place, one
 # call at a time (see MuddleServer#run_game_loop).
 class MuddleEngine
-  NAME_PATTERN = /\A\p{L}[\p{L}\p{N}_-]{1,19}\z/
   MAX_COMMAND_LENGTH = 500
   # How long a disconnected player stays in the world, waiting to reconnect.
   LINGER_SECONDS = 60
@@ -24,7 +22,7 @@ class MuddleEngine
     inventory (i): see what you are carrying
     say <text> (or '...): talk to everyone here
     who: see who is playing
-    quit: leave the game
+    quit: leave the world; you keep what you carry
   TEXT
 
   ALIASES = {
@@ -39,25 +37,54 @@ class MuddleEngine
     @max_players = max_players
     @logger = logger
     @random = random
-    @players = {} # id => Player
-    @clients = {}.compare_by_identity # client => Player
+    @players = {} # id => Player, for everyone who is in the world
   end
 
-  def receive(client, message, now)
-    player = @clients[client]
-    case message["type"]
-    when "join" then join(client, message["name"]) unless player
-    when "resume" then resume(client, message["token"]) unless player
-    when "command" then command(player, message["text"]) if player
+  # Brings a player into the world, or back in touch with it.
+  def enter(player, client)
+    player.client = client
+    player.disconnected_at = nil
+    unless present?(player)
+      @players[player.id] = player
+      @logger.info("player #{player} entered")
+      tell("Welcome, #{player}. Type help to see what you can do.", player, style: "system")
+      announce("#{player} appears.", player.location, except: player)
     end
+    look(player)
   end
 
-  def disconnect(client, now)
-    player = @clients.delete(client)
-    return if player.nil?
+  def leave(player)
+    remove(player, "#{player} fades away.") if present?(player)
+  end
+
+  # The player stays in the world for a while, waiting to reconnect.
+  def disconnect(player, now)
     player.client = nil
     player.disconnected_at = now
-    @logger.info("player #{player} disconnected")
+  end
+
+  def renamed(player, old_name)
+    announce("#{old_name} is now called #{player}.", player.location, except: player) if present?(player)
+  end
+
+  def present?(player)
+    !player.nil? && @players.key?(player.id)
+  end
+
+  def full?
+    @players.size >= @max_players
+  end
+
+  def npc_named?(name)
+    @configuration.npcs.each_value.any? { |npc| npc.name.casecmp?(name) }
+  end
+
+  def start_location
+    @configuration.start_location
+  end
+
+  def find_location(id)
+    @configuration.find_location(id)
   end
 
   # Move the world forward; called regularly by the game loop.
@@ -65,119 +92,8 @@ class MuddleEngine
     @configuration.npcs.each_value { |npc| roam(npc, now) }
     @players.values.each do |player|
       next if player.client || now - player.disconnected_at < LINGER_SECONDS
-      remove(player, "#{player} fades away.")
+      leave(player)
     end
-  end
-
-  # Everything that can change while playing, as plain hashes and strings.
-  def state
-    items = {}
-    @configuration.locations.each_value do |location|
-      location.items.each { |item| items[item.key] = { "location" => location.id } }
-    end
-    @players.each_value do |player|
-      player.inventory.each { |item| items[item.key] = { "player" => player.id } }
-    end
-    {
-      "players" => @players.transform_values { |p| { "name" => p.name, "location" => p.location.id } },
-      "npcs" => @configuration.npcs.transform_values { |npc| npc.location.id },
-      "items" => items,
-    }
-  end
-
-  # Puts a freshly configured world back in a saved state. The configuration
-  # may have changed since: whatever no longer exists is skipped, and anything
-  # new is left where the configuration puts it.
-  def restore(state, now)
-    state["players"].each do |id, saved|
-      location = @configuration.find_location(saved["location"]) || @configuration.start_location
-      player = Player.new(saved["name"], location, id)
-      player.disconnected_at = now # they get the usual time to reconnect
-      @players[id] = player
-    end
-    state["npcs"].each do |id, location_id|
-      npc = @configuration.npcs[id]
-      location = @configuration.find_location(location_id)
-      npc.location = location if npc && location
-    end
-    restore_items(state["items"])
-    @logger.info("restored the world with #{@players.length} player(s)")
-  end
-
-  def shutdown
-    @clients.each_key do |client|
-      client.deliver(type: "message", style: "system", text: "The world is restarting. Hold on...")
-      client.close
-    end
-  end
-
-  private
-
-  def restore_items(saved)
-    homes = @configuration.locations.values.flat_map { |l| l.items.map { |item| [item.key, [item, l]] } }.to_h
-    saved.each do |key, place|
-      item, home = homes[key]
-      next if item.nil?
-      target = @players[place["player"]]&.inventory || @configuration.find_location(place["location"])&.items
-      transfer(item, home.items, target) if target
-    end
-  end
-
-  # Players are known by a digest of their token, so that nobody can take over
-  # a player by reading the saved world.
-  def player_id(token)
-    Digest::SHA256.hexdigest(token.to_s)
-  end
-
-  def join(client, name)
-    name = name.to_s.scrub("").strip
-    if !name.match?(NAME_PATTERN)
-      return refuse(client, "invalid_name", "Pick a name of 2 to 20 letters, digits, - or _, starting with a letter.")
-    elsif name_taken?(name)
-      return refuse(client, "name_taken", "Someone called #{name} is already here.")
-    elsif @players.size >= @max_players
-      return refuse(client, "full", "The world is full. Try again later.")
-    end
-
-    token = SecureRandom.urlsafe_base64(24)
-    player = Player.new(name, @configuration.start_location, player_id(token), client)
-    @players[player.id] = player
-    @clients[client] = player
-    @logger.info("player #{player} joined")
-    welcome(player, token)
-    tell("Welcome, #{player}. Type help to see what you can do.", player, style: "system")
-    announce("#{player} appears.", player.location, except: player)
-    look(player)
-  end
-
-  def resume(client, token)
-    player = @players[player_id(token)]
-    if player.nil?
-      return refuse(client, "unknown_session", "Your session has ended.")
-    end
-    if (previous = player.client)
-      @clients.delete(previous)
-      previous.deliver(type: "closed", text: "You connected from somewhere else.")
-      previous.close
-    end
-    player.client = client
-    player.disconnected_at = nil
-    @clients[client] = player
-    @logger.info("player #{player} reconnected")
-    welcome(player, token)
-    look(player)
-  end
-
-  def refuse(client, code, text)
-    client.deliver(type: "error", code: code, text: text)
-  end
-
-  def welcome(player, token)
-    player.deliver(type: "welcome", name: player.name, token: token)
-  end
-
-  def name_taken?(name)
-    (@players.values + @configuration.npcs.values).any? { |c| c.name.casecmp?(name) }
   end
 
   def command(player, text)
@@ -194,6 +110,45 @@ class MuddleEngine
       move_player(player, destination)
     else
       tell("You don't know how to do that. Type help to see what you can do.", player)
+    end
+  end
+
+  # The world without its players, as plain hashes and strings. Items that
+  # somebody carries aren't included.
+  def state
+    items = @configuration.locations.each_value.flat_map do |location|
+      location.items.map { |item| [item.key, { "location" => location.id }] }
+    end
+    { "npcs" => @configuration.npcs.transform_values { |npc| npc.location.id }, "items" => items.to_h }
+  end
+
+  # Puts a freshly configured world back in a saved state. The configuration
+  # may have changed since: whatever no longer exists is skipped, and anything
+  # new is left where the configuration puts it.
+  def restore(state, characters)
+    (state["npcs"] || {}).each do |id, location_id|
+      npc = @configuration.npcs[id]
+      location = find_location(location_id)
+      npc.location = location if npc && location
+    end
+    restore_items(state["items"] || {}, characters)
+  end
+
+  # Puts back a player who was in the world when it was saved.
+  def put_back(player, now)
+    @players[player.id] = player
+    disconnect(player, now)
+  end
+
+  private
+
+  def restore_items(saved, characters)
+    homes = @configuration.locations.values.flat_map { |l| l.items.map { |item| [item.key, [item, l]] } }.to_h
+    saved.each do |key, place|
+      item, home = homes[key]
+      next if item.nil?
+      target = characters[place["character"]]&.inventory || find_location(place["location"])&.items
+      transfer(item, home.items, target) if target
     end
   end
 
@@ -258,10 +213,7 @@ class MuddleEngine
   end
 
   def quit(player, _argument)
-    client = player.client
     remove(player, "#{player} leaves.")
-    client.deliver(type: "closed", text: "Goodbye, #{player}.")
-    client.close
   end
 
   # The world
@@ -279,19 +231,17 @@ class MuddleEngine
 
   def roam(npc, now)
     if npc.next_move_at && now >= npc.next_move_at
-      destination = @configuration.find_location(npc.location.destinations.sample(random: @random))
+      destination = find_location(npc.location.destinations.sample(random: @random))
       move(npc, destination) if destination
       npc.next_move_at = nil
     end
     npc.next_move_at ||= now + @random.rand(ROAM_SECONDS)
   end
 
-  # Takes a player out of the world, leaving their belongings behind.
+  # Takes a player out of the world, along with their belongings.
   def remove(player, text)
-    player.location.items.concat(player.inventory)
-    player.inventory.clear
     @players.delete(player.id)
-    @clients.delete(player.client)
+    player.client = nil
     announce(text, player.location, except: player)
     @logger.info("player #{player} left")
   end
@@ -309,7 +259,7 @@ class MuddleEngine
   end
 
   def exits(location)
-    location.destinations.map { |id| @configuration.find_location(id) }
+    location.destinations.map { |id| find_location(id) }
   end
 
   def characters_in(location)

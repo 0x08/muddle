@@ -2,7 +2,7 @@ require "yaml"
 
 # Keeps the state of the world in a YAML file.
 class StateFile
-  VERSION = 1
+  VERSION = 2 # version 1 had no accounts yet; its world can still be used
 
   def initialize(path)
     @path = path
@@ -14,7 +14,7 @@ class StateFile
   def load
     return unless File.exist?(@path)
     state = YAML.safe_load_file(@path)
-    unless state.is_a?(Hash) && state["version"] == VERSION
+    unless state.is_a?(Hash) && [1, VERSION].include?(state["version"])
       raise "#{@path} is not a saved world of version #{VERSION}"
     end
     state

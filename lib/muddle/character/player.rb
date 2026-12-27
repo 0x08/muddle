@@ -1,14 +1,15 @@
 require_relative "character"
 
+# A character played by somebody with an account.
 class Player < Character
   attr_reader :id, :inventory
+  attr_writer :name
   # The connected client, or nil while the player is disconnected.
   attr_accessor :client, :disconnected_at
 
-  def initialize(name, location, id, client = nil)
+  def initialize(id, name, location)
     super(name, location)
     @id = id
-    @client = client
     @inventory = []
   end
 

@@ -20,6 +20,10 @@ class Client
     @outbox.close
   end
 
+  def closed?
+    @outbox.closed?
+  end
+
   # Waits for the next event; nil once closed and empty.
   def next_event
     @outbox.pop
