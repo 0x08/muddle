@@ -10,7 +10,7 @@ services:
       - "8090:8080"
     volumes:
       - data:/data
-      - ./config/muddle.yaml:/etc/muddle/muddle.yaml:ro
+      - ${MUDDLE_WORLD:-./config/example.yaml}:/etc/muddle/muddle.yaml:ro
     read_only: true
     cap_drop: [ALL]
 

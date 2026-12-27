@@ -10,8 +10,14 @@ With Docker:
 
 Then open http://localhost:8090. Accounts and the world are kept in a Docker
 volume called `muddle`, so they survive updates and `docker compose down` (but
-not `docker compose down -v`). After changing `config/muddle.yaml`, run
-`docker compose restart`.
+not `docker compose down -v`).
+
+This plays the tiny world in `config/example.yaml`. To play another one, put its
+path in a file `.env` in this directory, and run the command again:
+
+    MUDDLE_WORLD=../my-world/world.yaml
+
+After changing a world, run `docker compose restart`.
 
 With plain `docker run`, add `-v muddle:/data` yourself: without it, everything
 is lost along with the container.
@@ -19,7 +25,7 @@ is lost along with the container.
 Or directly, with the Ruby version in `.ruby-version`:
 
     bundle install
-    MUDDLE_CONFIG=config/muddle.yaml bin/muddle
+    MUDDLE_CONFIG=config/example.yaml bin/muddle
 
 Then open http://localhost:8080. Run the tests with `bundle exec rake`.
 
@@ -51,8 +57,14 @@ care of the certificate. The game itself no longer has a port of its own then.
 | `MUDDLE_MAX_ACCOUNTS` | `1000`                   | `0` stops new accounts, existing ones keep working |
 | `MUDDLE_BEHIND_PROXY` | `false`                  | `true` if people can only connect through a proxy that sets `X-Forwarded-For` |
 
-The world is a YAML file with `locations`, `items` and `npcs`; see
-`config/muddle.yaml`. New players appear in the location named by the optional
+## Make your own world
+
+A world is a YAML file with `locations`, `items` and `npcs`. Start with a copy of
+`config/example.yaml`, which has a bit of everything. Everyone is free to make
+their own; no programming needed. If there's a mistake in it, the game doesn't
+start and tells you what's wrong.
+
+New players appear in the location named by the optional
 `start` key, or else in the first one.
 
 ### Getting around
@@ -212,6 +224,9 @@ Passwords are stored as salted scrypt hashes and sessions as digests, so
 neither can be read from the file. Still keep it private: weak passwords can be
 guessed from their hash.
 
+Each saved world belongs to one world file: the game refuses to start with
+another one, because everybody would lose their belongings.
+
 You can change the world file between restarts: new things appear, removed
 things disappear, and the rest stays where it was. To reset the
 world but keep the accounts, stop the server and remove `npcs` and `items` from
@@ -245,7 +260,13 @@ Traefik. The domain name must point to the server, with ports 80 and 443 open.
        kubectl -n cert-manager rollout status deploy/cert-manager-webhook
        kubectl apply -f k8s/cluster
 
-2. Put your own domain name in `k8s/ingress.yaml` (twice), and then:
+2. Load your world into the cluster. The game looks for the one that
+   `MUDDLE_CONFIG` in `k8s/deployment.yaml` names.
+
+       kubectl create namespace muddle
+       kubectl -n muddle create configmap worlds --from-file=meridian.yaml=my-world.yaml
+
+3. Put your own domain name in `k8s/ingress.yaml` (twice), and then:
 
        kubectl apply -k k8s
 

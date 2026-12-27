@@ -12,7 +12,7 @@ class MuddleServerTest < Minitest::Test
     port = TCPServer.open("127.0.0.1", 0) { |s| s.addr[1] }
     logger = Logger.new(nil)
     configuration = Configuration.new(logger: logger)
-    configuration.parse(File.expand_path("../config/muddle.yaml", __dir__))
+    configuration.parse(File.expand_path("../config/example.yaml", __dir__))
     engine = MuddleEngine.new(configuration, logger: logger)
     server = MuddleServer.new(Lobby.new(engine, logger: logger), host: "127.0.0.1", port: port, logger: logger, **options)
     Sync do |task|

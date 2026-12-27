@@ -1,0 +1,127 @@
+# A tiny world that shows what's possible. Copy it to start your own; README.md
+# explains all of the settings.
+#
+#   gate
+#    |
+#   garden --- [shed*]     (*) is dark, [ ] needs a key
+#    |
+#   clearing
+#
+# The quest: give the mushroom from the clearing to the gnome, who gives you the
+# key to the shed. Find the matches in there, with the lantern, and light the
+# bonfire in the clearing.
+
+story: "Everybody in the village talks about the great bonfire that used to burn in the old garden. Nobody remembers why it went out."
+
+locations:
+  gate:
+    name: "Garden gate"
+    description: "The gate hangs on one hinge. A path leads south into an overgrown garden."
+    to: { s: garden }
+    safe: true # nobody can fight here
+    items: [lantern]
+    note: "I want to see the bonfire burn again."
+  garden:
+    name: "Garden"
+    description: "Weeds as tall as you are. There's a shed to the east, and smoke-blackened stones to the south."
+    to: { n: gate, e: shed, s: clearing }
+    locked: { e: shed_key }
+    items: [apple, rake]
+  shed:
+    name: "Shed"
+    description: "Cobwebs, flowerpots and a smell of old paint."
+    to: { w: garden }
+    dark: true # nobody can see here without a light
+    items: [matches, gloves]
+  clearing:
+    name: "Clearing"
+    description: "A huge pile of dry wood waits in a circle of black stones."
+    description_after:
+      location/clearing/matches: "The bonfire roars in its circle of stones, and it's warm even at the edge of the trees."
+    to: { n: garden }
+    items: [mushroom]
+    uses:
+      matches:
+        phrases: ["light bonfire", "light fire", "light wood"]
+        text: "The wood catches at once. Far away, in the village, people start to cheer."
+        gives: [marshmallow]
+        takes: true
+        once: true
+        title: "who lit the bonfire"
+        announces: "A glow rises above the trees. {player} has lit the bonfire!"
+        note: "I lit the bonfire."
+
+items:
+  lantern:
+    name: "Lantern"
+    description: "It's already lit. How considerate."
+    type: light
+    respawn: 60
+  apple:
+    name: "Apple"
+    description: "Red, with one bite taken out of it."
+    type: food
+    heals: 5
+    respawn: 60
+  marshmallow:
+    name: "Toasted marshmallow"
+    description: "Crisp on the outside."
+    type: food
+    heals: 20
+  rake:
+    name: "Rake"
+    description: "Don't step on it."
+    type: weapon
+    damage: 1
+    respawn: 120
+  gloves:
+    name: "Gardening gloves"
+    description: "Thick leather, up to the elbows."
+    type: armor
+    protection: 1
+    respawn: 120
+  mushroom:
+    name: "Mushroom"
+    description: "White dots on red. Probably not for people."
+    respawn: 60
+  shed_key:
+    name: "Key to the shed"
+    description: "It's covered in moss."
+  matches:
+    name: "Box of matches"
+    description: "There's one left."
+    respawn: 60
+
+npcs:
+  gnome:
+    name: "Garden gnome"
+    description: "You could swear that it was facing the other way a moment ago."
+    hitpoints: 10
+    location: garden
+    roams: false
+    says:
+      - "The shed? I've got the key. I've also got an empty stomach."
+      - "There are mushrooms in the clearing. The wasp doesn't let me near them."
+    says_after:
+      npc/gnome/mushroom: ["That was delicious. I can hear colours now."]
+    note: "The gnome has the key to the shed, and likes mushrooms."
+    wants:
+      mushroom:
+        says: "Just what I needed. Here, take the key. It gives me a rash anyway."
+        gives: [shed_key]
+  wasp:
+    name: "Angry wasp"
+    description: "It's the size of a sparrow."
+    hitpoints: 3
+    respawn: 60
+    location: clearing
+    roams: [clearing, garden]
+    aggressive: true # attacks on sight
+    follows: true # and doesn't give up easily
+    drops: { apple: 0.3 }
+  robin:
+    name: "Robin"
+    description: "It tilts its head and looks at you."
+    hitpoints: 2
+    location: gate
+    says: ["Tweet."]

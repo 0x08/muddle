@@ -7,8 +7,10 @@ $stdout.sync = true
 Warning[:experimental] = false # async uses IO::Buffer
 logger = Logger.new($stdout)
 
+world = ENV.fetch("MUDDLE_CONFIG", "/etc/muddle/muddle.yaml")
+abort "There is no world at #{world}. Put one there, or set MUDDLE_CONFIG." unless File.file?(world)
 configuration = Configuration.new(logger: logger)
-configuration.parse(ENV.fetch("MUDDLE_CONFIG", "/etc/muddle/muddle.yaml"))
+configuration.parse(world)
 
 engine = MuddleEngine.new(configuration, max_players: Integer(ENV.fetch("MUDDLE_MAX_PLAYERS", "100")), logger: logger)
 state_path = ENV.fetch("MUDDLE_STATE", "")

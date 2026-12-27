@@ -21,8 +21,10 @@ COPY Gemfile Gemfile.lock ./
 COPY bin ./bin
 COPY lib ./lib
 COPY public ./public
-# Mount another world over this file to play that instead.
-COPY config/muddle.yaml /etc/muddle/muddle.yaml
+COPY config ./config
+# There is no world in the place where the server looks for it. Playing the
+# wrong one by accident would damage the saved world, so mount one there:
+# /etc/muddle/muddle.yaml, or wherever MUDDLE_CONFIG points.
 # The saved world; mount a volume here to keep it.
 RUN install -d -o 10001 -g 10001 -m 700 /data
 ENV MUDDLE_STATE=/data/state.yaml

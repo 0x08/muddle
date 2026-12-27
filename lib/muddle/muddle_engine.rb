@@ -194,6 +194,7 @@ class MuddleEngine
   # may have changed since: whatever no longer exists is skipped, and anything
   # new is left where the configuration puts it.
   def restore(state, characters)
+    check_same_world(state["npcs"] || {})
     (state["npcs"] || {}).each do |id, location_id|
       npc = @configuration.npcs[id]
       location = find_location(location_id)
@@ -210,6 +211,12 @@ class MuddleEngine
   end
 
   private
+
+  # In another world, most of what players carry doesn't exist.
+  def check_same_world(npcs)
+    return if npcs.empty? || npcs.keys.any? { |id| @configuration.npcs.key?(id) }
+    raise "The saved world belongs to another world file: this one has none of its NPCs (#{npcs.keys.first(3).join(", ")}...)"
+  end
 
   def restore_items(saved, characters)
     homes = @configuration.locations.values.flat_map { |l| l.items.map { |item| [item.key, [item, l]] } }.to_h

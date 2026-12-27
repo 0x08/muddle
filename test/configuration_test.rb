@@ -252,14 +252,14 @@ class ConfigurationTest < Minitest::Test
     end
   end
 
-  def test_the_included_world
+  def test_the_example_world
     log = StringIO.new
     config = Configuration.new(logger: Logger.new(log))
-    config.parse(File.expand_path("../config/muddle.yaml", __dir__))
+    config.parse(File.expand_path("../config/example.yaml", __dir__))
     refute_includes log.string, "WARN"
 
     # YAML could take n for "no".
-    assert_equal %w[n e s w], config.locations["beach"].exits.map(&:direction)
+    assert_equal %w[n e s], config.locations["garden"].exits.map(&:direction)
     config.locations.each_value do |location|
       location.exits.each do |way|
         back = config.locations[way.destination].exits.map(&:destination)
@@ -268,7 +268,8 @@ class ConfigurationTest < Minitest::Test
     end
     assert_equal config.locations.keys.sort, reachable(config, config.start_location.id) { true }
     config.npcs.each do |id, npc|
-      roams = npc.instance_variable_get(:@roams) || []
+      roams = npc.instance_variable_get(:@roams)
+      next unless roams.is_a?(Array)
       assert_empty roams - reachable(config, npc.home.id) { |l| npc.goes_to?(l) }, "#{id} can't get everywhere it roams"
     end
   end

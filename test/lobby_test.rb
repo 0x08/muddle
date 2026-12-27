@@ -519,4 +519,14 @@ class LobbyTest < Minitest::Test
     assert_match(/Try again later/, anna.texts.last)
     assert_equal 5, admin("bugs")[:text].scan("number").size
   end
+
+  def test_another_world_is_refused
+    join("Anna")
+    state = @lobby.state
+    other = Marshal.load(Marshal.dump(WORLD))
+    other["npcs"] = { "robot" => other["npcs"]["parrot"] }
+    start(other)
+    error = assert_raises(RuntimeError) { @lobby.restore(state, 0) }
+    assert_match(/another world file.*parrot/, error.message)
+  end
 end

@@ -27,6 +27,7 @@ spec:
           imagePullPolicy: Always
           env:
             - { name: MUDDLE_BEHIND_PROXY, value: "true" }
+            - { name: MUDDLE_CONFIG, value: /etc/muddle/worlds/meridian.yaml }
           ports:
             - { name: http, containerPort: 8080 }
           readinessProbe:
@@ -46,6 +47,9 @@ spec:
             capabilities: { drop: [ALL] }
           volumeMounts:
             - { name: data, mountPath: /data }
+            - { name: worlds, mountPath: /etc/muddle/worlds, readOnly: true }
       volumes:
         - name: data
           persistentVolumeClaim: { claimName: data }
+        - name: worlds # see README.md
+          configMap: { name: worlds }
