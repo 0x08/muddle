@@ -1,0 +1,19 @@
+# Start or update:  docker compose up --build -d
+# Stop:             docker compose down
+# The accounts and the world are kept in the volume "muddle". They're only
+# deleted by "docker compose down -v" or "docker volume rm muddle".
+services:
+  muddle:
+    build: .
+    image: muddle
+    ports:
+      - "8090:8080"
+    volumes:
+      - data:/data
+      - ./config/muddle.yaml:/etc/muddle/muddle.yaml:ro
+    read_only: true
+    cap_drop: [ALL]
+
+volumes:
+  data:
+    name: muddle

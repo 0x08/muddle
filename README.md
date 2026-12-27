@@ -6,8 +6,15 @@ A configurable multi-user dungeon, played in a web browser.
 
 With Docker:
 
-    docker build -t muddle .
-    docker run --rm -p 8080:8080 -v muddle:/data muddle
+    docker compose up --build -d
+
+Then open http://localhost:8090. Accounts and the world are kept in a Docker
+volume called `muddle`, so they survive updates and `docker compose down` (but
+not `docker compose down -v`). After changing `config/muddle.yaml`, run
+`docker compose restart`.
+
+With plain `docker run`, add `-v muddle:/data` yourself: without it, everything
+is lost along with the container.
 
 Or directly, with the Ruby version in `.ruby-version`:
 
