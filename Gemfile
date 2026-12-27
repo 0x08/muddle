@@ -1,8 +1,14 @@
-# Gemfile
 source "https://rubygems.org"
 
-gem "psych", "~> 2.2.1"
-gem "minitest"
-gem "debase"
-gem "ruby-debug-ide"
-gem "rufo"
+ruby ">= 4.0"
+
+gem "async"
+gem "async-http"
+gem "async-websocket"
+gem "logger"
+
+group :development, :test do
+  gem "minitest"
+  gem "rake"
+  gem "rufo"
+end

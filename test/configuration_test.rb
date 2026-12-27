@@ -54,8 +54,11 @@ class ConfigurationTest < Minitest::Test
     assert_equal "You are north of the beach landing.", config.locations["north_beach"].description
     assert_equal ["beach"], config.locations["north_beach"].destinations
 
+    assert_equal ["rusty_sword"], config.locations["beach"].items.map(&:id)
+    assert_equal "beach", config.start_location.id
+
     assert config.items != nil
-    assert 1, config.items.size
+    assert_equal 1, config.items.size
 
     assert_equal "rusty_sword", config.items["rusty_sword"].id
     assert_equal "Rusty old sword", config.items["rusty_sword"].name
@@ -63,7 +66,7 @@ class ConfigurationTest < Minitest::Test
     assert_equal 1, config.items["rusty_sword"].damage
 
     assert config.npcs != nil
-    assert 1, config.npcs.size
+    assert_equal 1, config.npcs.size
 
     assert_equal "drunken_sailor", config.npcs["drunken_sailor"].id
     assert_equal "Drunken sailor", config.npcs["drunken_sailor"].name
@@ -166,5 +169,17 @@ class ConfigurationTest < Minitest::Test
         },
       })
     end
+  end
+
+  def test_unknown_npc_location_and_start
+    config = {
+      "items" => { "item" => { "name" => "name", "type" => "weapon", "damage" => 1 } },
+      "locations" => { "beach" => { "name" => "name" } },
+      "npcs" => { "npc" => { "name" => "name", "hitpoints" => 10, "location" => "nowhere" } },
+    }
+    assert_raises(UnknownLocationError) { Configuration.new.parse_dict(config) }
+    config["npcs"]["npc"]["location"] = "beach"
+    Configuration.new.parse_dict(config)
+    assert_raises(UnknownLocationError) { Configuration.new.parse_dict(config.merge("start" => "nowhere")) }
   end
 end

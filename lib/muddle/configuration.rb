@@ -6,18 +6,19 @@ require_relative "character/non_player_character"
 require_relative "error/error"
 
 class Configuration
-  attr_reader :locations, :items, :npcs
+  attr_reader :locations, :items, :npcs, :start_location
 
-  def initialize
+  def initialize(logger: Logger.new($stdout))
     @locations = {}
     @items = {}
     @npcs = {}
-    @logger = Logger.new(STDOUT)
+    @logger = logger
   end
 
   def parse_dict(config)
     parse_items(config["items"])
     parse_locations(config["locations"])
+    parse_start(config["start"])
     parse_npcs(config["npcs"])
   end
 
@@ -26,9 +27,7 @@ class Configuration
   end
 
   def find_location(id)
-    @locations.each do |location_id, location|
-      return location if location_id == id
-    end
+    @locations[id]
   end
 
   private
@@ -76,7 +75,7 @@ class Configuration
           end
         end
       end
-      l = Location.new(id, name, description, to)
+      l = Location.new(id, name, description, to, items)
       @logger.info("configured location: #{l}")
       @locations[id] = l
     end
@@ -88,6 +87,14 @@ class Configuration
       end
     end
     @logger.info("configured #{@locations.length} location(s)")
+  end
+
+  # New players appear here; defaults to the first location in the file.
+  def parse_start(start)
+    @start_location = start.nil? ? @locations.values.first : find_location(start)
+    if @start_location.nil?
+      raise UnknownLocationError.new("unknown start location #{start}")
+    end
   end
 
   def parse_npcs(npcs)
@@ -103,9 +110,9 @@ class Configuration
       end
       location = find_location(npc["location"])
       if location.nil?
-        raise "unknown npc location #{npc["location"]}"
+        raise UnknownLocationError.new("unknown npc location #{npc["location"]}")
       end
-      n = NonPlayerCharacter.new(id, name, description, hitpoints, location, self)
+      n = NonPlayerCharacter.new(id, name, description, hitpoints, location)
       @logger.info("configured npc: #{n}")
       @npcs[id] = n
     end
