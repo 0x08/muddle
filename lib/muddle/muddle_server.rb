@@ -32,10 +32,12 @@ class MuddleServer
     "/" => ["index.html", "text/html; charset=utf-8"],
     "/style.css" => ["style.css", "text/css; charset=utf-8"],
     "/client.js" => ["client.js", "text/javascript; charset=utf-8"],
+    "/favicon.svg" => ["favicon.svg", "image/svg+xml"],
+    "/icon.png" => ["icon.png", "image/png"],
   }.freeze
   HEADERS = {
     "cache-control" => "no-cache",
-    "content-security-policy" => "default-src 'none'; img-src data:; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "content-security-policy" => "default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     "x-content-type-options" => "nosniff",
     "referrer-policy" => "no-referrer",
   }.freeze

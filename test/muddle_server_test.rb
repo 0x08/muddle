@@ -67,7 +67,7 @@ class MuddleServerTest < Minitest::Test
   def test_pages
     with_server do |port|
       client = Async::HTTP::Client.new(Async::HTTP::Endpoint.parse("http://127.0.0.1:#{port}"))
-      { "/" => 200, "/client.js" => 200, "/style.css?x=1" => 200, "/healthz" => 200, "/statistics" => 200, "/ws" => 426,
+      { "/" => 200, "/client.js" => 200, "/favicon.svg" => 200, "/icon.png" => 200, "/style.css?x=1" => 200, "/healthz" => 200, "/statistics" => 200, "/ws" => 426,
         "/../Gemfile" => 404, "/nope" => 404 }.each do |path, status|
         response = client.get(path)
         assert_equal status, response.status, path
