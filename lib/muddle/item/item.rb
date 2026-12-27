@@ -9,6 +9,8 @@ class Item
   # After how many seconds a new one appears when this one is taken; nil if it
   # is unique.
   attr_accessor :respawn
+  # The id of the location where the configuration puts it, if any.
+  attr_accessor :home
   # When this one disappears; managed by the engine.
   attr_accessor :expires_at
 
@@ -16,6 +18,11 @@ class Item
     @id = id
     @name = name
     @description = description
+  end
+
+  # What it does, for people who take a closer look.
+  def details
+    nil
   end
 
   def to_s

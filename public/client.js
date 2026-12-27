@@ -125,16 +125,26 @@ function printLine(text, style) {
   print(element("p", style, text));
 }
 
+function exitName(exit) {
+  const remarks = [exit.direction, exit.closed && "closed"].filter(Boolean);
+  return remarks.length ? `${exit.name} (${remarks.join(", ")})` : exit.name;
+}
+
+function exitsLabel(room) {
+  if (room.dark) return room.exits.length ? "You can only make out the way back: " : "You can't make out any exits.";
+  return room.exits.length ? "Exits: " : "There is no way out.";
+}
+
 function printRoom(room) {
   const nodes = [element("h2", "", room.name)];
   if (room.description) nodes.push(element("p", "", room.description));
   if (room.safe) nodes.push(element("p", "event", "It is safe here: nobody can fight."));
   if (room.items.length) nodes.push(element("p", "", `On the ground: ${room.items.join(", ")}`));
   if (room.characters.length) nodes.push(element("p", "", `Also here: ${room.characters.join(", ")}`));
-  const exits = element("p", "", room.exits.length ? "Exits: " : "There is no way out.");
+  const exits = element("p", "", exitsLabel(room));
   room.exits.forEach((exit, index) => {
     if (index) exits.append(", ");
-    exits.append(button(exit.direction ? `${exit.name} (${exit.direction})` : exit.name, "", () => {
+    exits.append(button(exitName(exit), "", () => {
       run(`go ${exit.id}`, `go ${exit.name}`);
       input.focus();
     }));

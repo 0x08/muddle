@@ -8,4 +8,8 @@ class Weapon < Item
     super(id, name, description)
     @damage = damage
   end
+
+  def details
+    "Damage: #{damage}."
+  end
 end

@@ -60,7 +60,7 @@ class MuddleEngineTest < Minitest::Test
     assert_equal "The beach", room[:name]
     assert_equal ["Rusty old sword"], room[:items]
     assert_equal ["Drunken sailor"], room[:characters]
-    assert_equal [{ id: "north_beach", name: "North beach", direction: nil }], room[:exits]
+    assert_equal [{ id: "north_beach", name: "North beach", direction: nil, closed: false }], room[:exits]
   end
 
   def test_moving_is_seen_by_others
@@ -96,7 +96,7 @@ class MuddleEngineTest < Minitest::Test
     command(bob, "get sword")
     assert_equal "You don't see that here.", bob.texts.last
     command(anna, "i")
-    assert_equal "You are carrying:\n• Rusty old sword", anna.texts.last
+    assert_equal "You are carrying:\n• Rusty old sword (in use)", anna.texts.last
     command(anna, "drop rusty")
     command(bob, "take the rusty old sword")
     assert_equal "You pick up: Rusty old sword.", bob.texts.last
@@ -127,7 +127,7 @@ class MuddleEngineTest < Minitest::Test
     assert_empty bob.last("room")[:items]
     @engine.enter(@players[anna], anna)
     command(anna, "i")
-    assert_equal "You are carrying:\n• Rusty old sword", anna.texts.last
+    assert_equal "You are carrying:\n• Rusty old sword (in use)", anna.texts.last
   end
 
   def test_disconnected_players_fade_away
@@ -179,7 +179,7 @@ class MuddleEngineTest < Minitest::Test
     assert_includes anna.texts, "Something catches your eye: Rusty old sword."
     command(anna, "get sword")
     command(anna, "i")
-    assert_equal "You are carrying:\n• Rusty old sword\n• Rusty old sword", anna.texts.last
+    assert_equal "You are carrying:\n• Rusty old sword (in use)\n• Rusty old sword", anna.texts.last
   end
 
   def test_copies_left_behind_disappear

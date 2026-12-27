@@ -227,7 +227,7 @@ class ConfigurationTest < Minitest::Test
     }
     npcs = { "npc" => { "name" => "name", "hitpoints" => 1, "location" => "a", "drops" => { "item" => 0.5 } } }
     config.parse_dict(world(locations: locations, npcs: npcs))
-    assert_equal [["b", "n"], ["c", "se"]], config.locations["a"].exits.map(&:to_a)
+    assert_equal [["b", "n"], ["c", "se"]], config.locations["a"].exits.map { |e| [e.destination, e.direction] }
     assert_equal [true, false], %w[a b].map { |id| config.locations[id].safe? }
     assert_equal({ config.items["item"] => 0.5 }, config.npcs["npc"].drops)
     assert_equal 2, log.string.scan("the way back is").size # from a to c, and from c to a

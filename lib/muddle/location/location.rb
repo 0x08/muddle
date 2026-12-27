@@ -6,9 +6,9 @@ class Location
   }.freeze
   OPPOSITES = %w[n s e w ne sw nw se u d].each_slice(2).flat_map { |a, b| [[a, b], [b, a]] }.to_h.freeze
 
-  # A way out: the id of the location it leads to, and one of the DIRECTIONS
-  # above or nil.
-  Exit = Struct.new(:destination, :direction)
+  # A way out: the id of the location it leads to, one of the DIRECTIONS above
+  # or nil, and the id of the item needed to go there or nil.
+  Exit = Struct.new(:destination, :direction, :key)
 
   # Turns "n" or "north" into "n"; nil if it isn't a direction.
   def self.direction(text)
@@ -17,14 +17,18 @@ class Location
   end
 
   attr_reader :id, :name, :description, :exits, :items
+  # What happens when somebody uses an item here: item id => Effect.
+  attr_reader :uses
 
-  def initialize(id, name, description, exits, items = [], safe: false)
+  def initialize(id, name, description, exits, items = [], safe: false, dark: false, uses: {})
     @id = id
     @name = name
     @description = description
     @exits = exits
     @items = items
     @safe = safe
+    @dark = dark
+    @uses = uses
   end
 
   # Nobody can fight in a safe location.
@@ -32,8 +36,18 @@ class Location
     @safe
   end
 
+  # Nobody can see anything in a dark location without a light.
+  def dark?
+    @dark
+  end
+
   def destinations
     @exits.map(&:destination).uniq
+  end
+
+  # Where one can go without a key.
+  def open_destinations
+    @exits.reject(&:key).map(&:destination).uniq
   end
 
   def to_s

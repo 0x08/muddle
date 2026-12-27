@@ -17,6 +17,11 @@ class Character
     0
   end
 
+  # What this character's armor takes off every blow.
+  def protection
+    0
+  end
+
   # Only players have somebody to tell things to.
   def deliver(_event)
   end

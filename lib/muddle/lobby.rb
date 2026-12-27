@@ -325,7 +325,8 @@ class Lobby
       "session" => account.session,
       "playing" => account.playing&.id,
       "characters" => account.characters.to_h do |c|
-        [c.id, { "name" => c.name, "location" => c.location.id, "hitpoints" => c.hitpoints, "newcomer" => c.newcomer, "present" => @engine.present?(c) }]
+        [c.id, { "name" => c.name, "location" => c.location.id, "hitpoints" => c.hitpoints, "newcomer" => c.newcomer,
+                 "title" => c.title, "notes" => c.notes.dup, "done" => c.done.dup, "present" => @engine.present?(c) }]
       end,
     }
   end
@@ -338,6 +339,9 @@ class Lobby
       character = Player.new(id, c["name"], @engine.find_location(c["location"]) || @engine.start_location)
       character.hitpoints = (c["hitpoints"] || character.max_hitpoints).clamp(1, character.max_hitpoints)
       character.newcomer = c["newcomer"] || false
+      character.title = c["title"]
+      character.notes.concat(c["notes"] || [])
+      character.done.concat(c["done"] || [])
       account.characters << character
       account.playing = character if id == saved["playing"]
       @engine.put_back(character, now) if c["present"]

@@ -49,6 +49,53 @@ as a list instead: `to: [cave]`.
 NPCs walk around everywhere, unless they have `roams: false` or a list of the
 locations they stay in.
 
+Some places are harder to get into:
+
+- In a location with `dark: true` nobody can see anything, unless somebody
+  there has a light.
+- `locked: { e: shed_key }` closes the exit to the east for people who don't
+  carry the key to the shed. Any item can be a key. Locks work in one direction only, so
+  nobody gets locked in. NPCs never go through them.
+
+### Items
+
+| `type`   | setting      |                                                    |
+|----------|--------------|----------------------------------------------------|
+| `weapon` | `damage`     | added to every blow; the best one counts           |
+| `armor`  | `protection` | taken off every blow, down to 1; the best one counts |
+| `food`   | `heals`      | gone after use                                     |
+| `light`  |              | works for everyone in the same location            |
+| none     |              | a key, or something for a quest                    |
+
+### Quests
+
+NPCs can want an item (`wants`), and items can do something when used in a
+location (`uses`):
+
+    npcs:
+      gnome:
+        wants:
+          mushroom:
+            says: "Just what I needed. Take this."
+            gives: [shed_key]
+    locations:
+      clearing:
+        uses:
+          matches:
+            text: "You light the bonfire."
+            gives: [marshmallow]
+            takes: true
+            once: true
+            title: "who lit the bonfire"
+            announces: "{player} has lit the bonfire!"
+
+Both accept the same settings. `takes` is whether the item is gone afterwards,
+which is the default for `wants` only. With `once`, every player can do it one
+time. `title` is shown behind the player's name in `who`.
+
+Locations, items, NPCs, `wants` and `uses` can have a `note`, which players find
+in their `journal` after they've seen, found, talked to or done it.
+
 NPCs answer people who `talk` to them if they have a list of lines, `says`.
 Everyone hears those in order, starting at the first. The optional top-level
 `story` is told to new characters.
@@ -59,6 +106,10 @@ These top-level settings determine the pace:
     roam_seconds: [20, 60] # the shortest and longest time NPCs stay somewhere
 
 ### Fights
+
+NPCs with `aggressive: true` attack players a few seconds after they see them,
+and those with `follows: true` go after players who run away. They stop at safe
+locations and locked exits, and then find their way home.
 
 Every blow does 1 or 2 damage, plus the `damage` of the attacker's best weapon
 or, for NPCs, their own `damage`. A quarter of them miss. Fights end when

@@ -7,12 +7,17 @@ module Combat
   HIT_CHANCE = 0.75
   # What bare hands do; weapons add their damage to this.
   BLOW_DAMAGE = 1..2
+  # How long aggressive characters look at somebody before they attack, and
+  # how much of a head start people get when they run.
+  NOTICE_SECONDS = 3
+  CHASE_SECONDS = 2
 
   private
 
   def attack(player, argument)
     return tell("Attack who?", player) if argument.empty?
     return tell("This is a safe place. Nobody can fight here.", player) if player.location.safe?
+    return if too_dark?(player)
     opponent = find(characters_in(player.location) - [player], argument)
     if opponent.nil?
       tell("You don't see them here.", player)
@@ -23,12 +28,16 @@ module Combat
     elsif player.target.equal?(opponent)
       tell("You are already fighting #{opponent}.", player)
     else
-      player.target = opponent
-      opponent.target ||= player
-      tell("You attack #{opponent}!", player)
-      tell("#{player} attacks you!", opponent, style: "hurt")
-      announce("#{player} attacks #{opponent}!", player.location, except: [player, opponent])
+      start_fight(player, opponent)
     end
+  end
+
+  def start_fight(attacker, opponent)
+    attacker.target = opponent
+    opponent.target ||= attacker
+    tell("You attack #{opponent}!", attacker)
+    tell("#{attacker} attacks you!", opponent, style: "hurt")
+    announce("#{attacker} attacks #{opponent}!", attacker.location, except: [attacker, opponent])
   end
 
   def health(player, _argument)
@@ -37,12 +46,50 @@ module Combat
 
   def fight(now)
     everyone.each do |character|
+      look_for_a_fight(character, now) if character.is_a?(NonPlayerCharacter) && character.aggressive?
       next if character.target.nil?
-      character.target = attacker_of(character) unless in_reach?(character, character.target)
+      if in_reach?(character, character.target)
+        character.chases_at = nil if character.is_a?(NonPlayerCharacter)
+      else
+        next if chase(character, now)
+        character.target = attacker_of(character)
+      end
       next if character.target.nil? || now < (character.next_blow_at || now)
       character.next_blow_at = now + BLOW_SECONDS
       strike(character, character.target, now)
     end
+  end
+
+  def look_for_a_fight(npc, now)
+    prey = characters_in(npc.location).grep(Player).select { |p| reachable?(p) } if npc.location && !npc.location.safe?
+    return npc.attacks_at = nil if npc.target || prey.nil? || prey.empty?
+    npc.attacks_at ||= now + NOTICE_SECONDS
+    return if now < npc.attacks_at
+    npc.attacks_at = nil
+    start_fight(npc, prey.sample(random: @random))
+  end
+
+  # Goes after somebody who ran away. Returns whether that's still going on.
+  def chase(npc, now)
+    return false unless npc.is_a?(NonPlayerCharacter)
+    prey = npc.target
+    unless can_follow?(npc, prey)
+      npc.chases_at = nil
+      return false
+    end
+    npc.chases_at ||= now + CHASE_SECONDS
+    return true if now < npc.chases_at
+    npc.chases_at = nil
+    move(npc, prey.location)
+    tell("#{npc} has followed you!", prey, style: "hurt")
+    npc.target = prey
+    prey.target ||= npc
+    true
+  end
+
+  def can_follow?(npc, prey)
+    npc.follows? && npc.location && reachable?(prey) && prey.location && !prey.location.safe? &&
+      npc.location.open_destinations.include?(prey.location.id) && attacker_of(npc).nil?
   end
 
   def strike(attacker, victim, now)
@@ -51,7 +98,7 @@ module Combat
       tell("#{attacker} misses you.", victim)
       return
     end
-    damage = @random.rand(BLOW_DAMAGE) + attacker.damage
+    damage = [@random.rand(BLOW_DAMAGE) + attacker.damage - victim.protection, 1].max
     victim.hitpoints = [victim.hitpoints - damage, 0].max
     tell("You hit #{victim} for #{damage}. #{condition(victim)}", attacker)
     tell("#{attacker} hits you for #{damage}. Your health is #{victim.hitpoints} of #{victim.max_hitpoints}.", victim, style: "hurt")
@@ -77,6 +124,7 @@ module Combat
     end
     player.hitpoints = player.max_hitpoints
     player.location = start_location
+    player.came_from = nil
     tell("Everything goes dark. Some time later, you wake up.", player, style: "event")
     announce("#{player} wakes up here, looking confused.", player.location, except: player)
     describe_location(player)
@@ -89,7 +137,7 @@ module Combat
       announce("#{npc} drops: #{item}.", npc.location)
     end
     npc.location = nil
-    npc.next_move_at = nil
+    npc.next_move_at = npc.attacks_at = npc.chases_at = nil
     npc.returns_at = now + npc.respawn
   end
 

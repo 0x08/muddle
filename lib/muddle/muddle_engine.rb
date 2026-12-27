@@ -1,6 +1,7 @@
 require "logger"
 require "securerandom"
 require_relative "character/player"
+require_relative "adventure"
 require_relative "combat"
 
 # The game itself. It knows nothing about accounts (see Lobby) or networking: a
@@ -10,14 +11,16 @@ require_relative "combat"
 # The engine isn't thread safe. Everything must be called from one place, one
 # call at a time (see MuddleServer#run_game_loop).
 class MuddleEngine
+  include Adventure
   include Combat
 
   MAX_COMMAND_LENGTH = 500
   # How long a disconnected player stays in the world, waiting to reconnect.
   LINGER_SECONDS = 60
-  MAX_CARRIED = 10
+  MAX_CARRIED = 15
   # When copies of items without a respawn time disappear, if left behind.
   LEFTOVER_SECONDS = 300
+  HOMEWARD_SECONDS = 8
 
   # The place where an item reappears, with the item to copy.
   Home = Struct.new(:item, :location, :refill_at) do
@@ -31,6 +34,10 @@ class MuddleEngine
     get <item>: pick something up
     drop <item>: put something down
     inventory (i): see what you are carrying
+    use <item>: do something with it
+    eat <item>, drink <item>: regain health
+    give <item> to <someone>: hand it over
+    journal (j): read what you have found out
     attack <someone>: start a fight; walk away to end it
     health: see how you are doing
     talk <someone>: hear what they have to say; most know more than one thing
@@ -42,10 +49,11 @@ class MuddleEngine
 
   ALIASES = {
     "l" => "look", "examine" => "look", "x" => "look", "i" => "inventory",
-    "inv" => "inventory", "take" => "get", "walk" => "go", "kill" => "attack", "hit" => "attack", "hp" => "health", "?" => "help",
+    "inv" => "inventory", "take" => "get", "walk" => "go", "kill" => "attack", "hit" => "attack", "hp" => "health",
+    "drink" => "eat", "j" => "journal", "?" => "help",
   }.freeze
 
-  COMMANDS = %w[look go get drop inventory attack health talk story say who help quit].freeze
+  COMMANDS = %w[look go get drop inventory attack health talk give use eat journal story say who help quit].freeze
 
   def initialize(configuration, max_players: 100, logger: Logger.new($stdout), random: Random.new)
     @configuration = configuration
@@ -135,8 +143,8 @@ class MuddleEngine
     verb = ALIASES.fetch(verb, verb)
     if COMMANDS.include?(verb)
       send(verb, player, argument.to_s)
-    elsif (destination = find_exit(player, text))
-      move_player(player, destination)
+    elsif (way = find_exit(player, text))
+      travel(player, way)
     elsif Location.direction(text)
       tell("You can't go there from here.", player)
     else
@@ -233,13 +241,15 @@ class MuddleEngine
     query = argument.sub(/\Aat\s+/i, "")
     return describe_location(player) if query.empty?
 
-    things = player.location.items + player.inventory + characters_in(player.location)
+    things = player.inventory
+    things += player.location.items + characters_in(player.location) if lit?(player.location)
     thing = find(things, query)
     if thing
       description = thing.description.to_s.empty? ? "You see nothing special." : thing.description
-      description += " #{condition(thing)}" if thing.is_a?(Character)
+      extra = thing.is_a?(Character) ? condition(thing) : thing.details
+      description += " #{extra}" if extra
       tell(description, player)
-    else
+    elsif !too_dark?(player)
       tell("You don't see that here.", player)
     end
   end
@@ -247,19 +257,21 @@ class MuddleEngine
   def go(player, argument)
     query = argument.sub(/\Ato\s+/i, "")
     return tell("Go where?", player) if query.empty?
-    destination = find_exit(player, query)
-    return tell("You can't go there from here.", player) if destination.nil?
-    move_player(player, destination)
+    way = find_exit(player, query)
+    return tell("You can't go there from here.", player) if way.nil?
+    travel(player, way)
   end
 
   def get(player, argument)
     return tell("Get what?", player) if argument.empty?
+    return if too_dark?(player)
     item = find(player.location.items, argument)
     return tell("You don't see that here.", player) if item.nil?
     return tell("You can't carry any more.", player) if player.inventory.size >= MAX_CARRIED
     transfer(item, player.location.items, player.inventory)
     detach(item)
     tell("You pick up: #{item}.", player)
+    add_note(player, "item/#{item.id}")
     announce("#{player} picks up: #{item}.", player.location, except: player)
   end
 
@@ -274,7 +286,10 @@ class MuddleEngine
 
   def inventory(player, _argument)
     return tell("You aren't carrying anything.", player) if player.inventory.empty?
-    tell(["You are carrying:", *player.inventory].join("\n• "), player)
+    lines = player.inventory.map do |item|
+      item.equal?(player.weapon) || item.equal?(player.armor) ? "#{item} (in use)" : item.to_s
+    end
+    tell(["You are carrying:", *lines].join("\n• "), player)
   end
 
   def say(player, argument)
@@ -286,6 +301,7 @@ class MuddleEngine
   def talk(player, argument)
     query = argument.sub(/\A(to|with)\s+/i, "")
     return tell("Talk to who?", player) if query.empty?
+    return if too_dark?(player)
     character = find(characters_in(player.location) - [player], query)
     if character.nil?
       tell("You don't see them here.", player)
@@ -300,6 +316,7 @@ class MuddleEngine
       line = character.says[player.heard[character.id] % character.says.size]
       player.heard[character.id] += 1
       tell("#{character} says: #{line}", player, style: "speech")
+      add_note(player, "npc/#{character.id}")
     end
   end
 
@@ -308,7 +325,7 @@ class MuddleEngine
   end
 
   def who(player, _argument)
-    tell("Playing now: #{@players.values.map(&:name).sort.join(", ")}.", player)
+    tell("Playing now: #{@players.values.map { |p| p.title ? "#{p} (#{p.title})" : p.name }.sort.join(", ")}.", player)
   end
 
   def help(player, _argument)
@@ -321,7 +338,13 @@ class MuddleEngine
 
   # The world
 
-  def move_player(player, destination)
+  def travel(player, way)
+    destination = find_location(way.destination)
+    unless can_open?(player, way)
+      return tell("The way to #{destination} is closed. You don't have what it takes to open it.", player)
+    end
+    tell("You open the way with: #{@configuration.items[way.key]}.", player) if way.key
+    player.came_from = player.location.id
     move(player, destination)
     describe_location(player)
   end
@@ -335,13 +358,37 @@ class MuddleEngine
 
   def roam(npc, now)
     return if npc.location.nil? || fighting?(npc)
+    return go_home(npc, now) unless npc.goes_to?(npc.location)
     if npc.next_move_at && now >= npc.next_move_at
-      destinations = npc.location.destinations.map { |id| find_location(id) }
+      destinations = npc.location.open_destinations.map { |id| find_location(id) }
       destination = destinations.select { |location| npc.goes_to?(location) }.sample(random: @random)
       move(npc, destination) if destination
       npc.next_move_at = nil
     end
     npc.next_move_at ||= now + @random.rand(@configuration.roam_seconds)
+  end
+
+  # Step by step, for characters that followed somebody out of their territory.
+  def go_home(npc, now)
+    npc.next_move_at = now + HOMEWARD_SECONDS if npc.next_move_at.nil? || npc.next_move_at > now + HOMEWARD_SECONDS
+    return if now < npc.next_move_at
+    npc.next_move_at = nil
+    move(npc, next_step(npc.location, npc.home) || npc.home)
+  end
+
+  # The first step on the shortest way that needs no keys, or nil.
+  def next_step(from, to)
+    first_steps = { from.id => nil }
+    queue = [from]
+    while (location = queue.shift)
+      return first_steps[location.id] if location.equal?(to)
+      location.open_destinations.each do |id|
+        next if first_steps.key?(id)
+        destination = find_location(id)
+        first_steps[id] = first_steps[location.id] || destination
+        queue << destination
+      end
+    end
   end
 
   # Takes a player out of the world, along with their belongings.
@@ -355,15 +402,17 @@ class MuddleEngine
 
   def describe_location(player)
     location = player.location
+    return describe_darkness(player) unless lit?(location)
     player.deliver(
       type: "room",
       name: location.name,
       description: location.description,
       safe: location.safe?,
-      exits: location.exits.map { |e| { id: e.destination, name: find_location(e.destination).name, direction: e.direction } },
+      exits: describe_exits(player, location.exits),
       items: location.items.map(&:name),
       characters: (characters_in(location) - [player]).map(&:name),
     )
+    add_note(player, "location/#{location.id}")
   end
 
   def characters_in(location)
@@ -375,10 +424,11 @@ class MuddleEngine
     exits = player.location.exits
     direction = Location.direction(query)
     found = exits.find { |e| e.destination == query } || (direction && exits.find { |e| e.direction == direction })
-    return find_location(found.destination) if found
+    return found if found
     # "north" shouldn't lead east just because the North beach is there.
     exits = exits.reject(&:direction) if direction
-    find(exits.map { |e| find_location(e.destination) }, query)
+    location = find(exits.map { |e| find_location(e.destination) }, query)
+    exits.find { |e| e.destination == location&.id }
   end
 
   # Finds something by its full name, or by the start of any words in it:
@@ -407,7 +457,10 @@ class MuddleEngine
   def announce(text, location, except: nil, style: "event")
     except = Array(except)
     @players.each_value do |player|
-      tell(text, player, style: style) if player.location.equal?(location) && !except.include?(player)
+      next if !player.location.equal?(location) || except.include?(player)
+      # In the dark, people only hear what's said.
+      next if style == "event" && !lit?(location)
+      tell(text, player, style: style)
     end
   end
 end

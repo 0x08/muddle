@@ -1,4 +1,5 @@
 require_relative "character"
+require_relative "../item/armor"
 require_relative "../item/weapon"
 
 # A character played by somebody with an account.
@@ -13,6 +14,12 @@ class Player < Character
   attr_accessor :newcomer
   # How many lines of each NPC this player has heard, by the NPC's id.
   attr_reader :heard
+  # The id of the location this player was in before.
+  attr_accessor :came_from
+  # Keys of the notes in the journal, and of things that can be done only once.
+  attr_reader :notes, :done
+  # How the player is known, or nil.
+  attr_accessor :title
 
   def initialize(id, name, location)
     super(name, location, HITPOINTS)
@@ -20,15 +27,29 @@ class Player < Character
     @inventory = []
     @newcomer = false
     @heard = Hash.new(0)
+    @notes = []
+    @done = []
   end
 
   def description
-    "#{name} is a fellow adventurer."
+    title ? "This is #{name}, #{title}." : "#{name} is a fellow adventurer."
   end
 
-  # Players fight with the best weapon they carry.
+  # Players use the best weapon and armor they carry.
+  def weapon
+    @inventory.grep(Weapon).max_by(&:damage)
+  end
+
+  def armor
+    @inventory.grep(Armor).max_by(&:protection)
+  end
+
   def damage
-    @inventory.grep(Weapon).map(&:damage).max || 0
+    weapon&.damage || 0
+  end
+
+  def protection
+    armor&.protection || 0
   end
 
   def deliver(event)

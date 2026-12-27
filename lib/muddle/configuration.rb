@@ -1,6 +1,10 @@
 require "yaml"
 require "logger"
 require_relative "location/location"
+require_relative "effect"
+require_relative "item/armor"
+require_relative "item/food"
+require_relative "item/light"
 require_relative "item/weapon"
 require_relative "character/non_player_character"
 require_relative "error/error"
@@ -13,6 +17,8 @@ class Configuration
   attr_reader :item_loss_chance
   # Told to new characters; nil if there's none.
   attr_reader :story
+  # What players write in their journal, by the key of what it's about.
+  attr_reader :notes
   # How long it takes to regain one hitpoint, and how long NPCs stay somewhere.
   attr_reader :heal_seconds, :roam_seconds
 
@@ -20,6 +26,7 @@ class Configuration
     @locations = {}
     @items = {}
     @npcs = {}
+    @notes = {}
     @pvp = false
     @item_loss_chance = 0.1
     @heal_seconds = 10
@@ -83,6 +90,43 @@ class Configuration
     end
   end
 
+  # Exits are locked by { direction or location => item }.
+  def lock_exits(id, exits, locked)
+    locked.each do |where, item|
+      direction = Location.direction(where.to_s)
+      ways = exits.select { |e| e.destination == where || (direction && e.direction == direction) }
+      raise "location #{id} has no exit #{where} to lock" if ways.empty?
+      raise UnknownItemError.new("unknown item #{item} opens #{where} of location #{id}") unless @items.key?(item)
+      ways.each { |way| way.key = item }
+    end
+  end
+
+  # What giving or using items does, see Effect.
+  def parse_effects(key, effects, text, takes:)
+    effects.to_h do |item, effect|
+      raise UnknownItemError.new("unknown item #{item} in #{key}") unless @items.key?(item)
+      raise "#{key} needs #{text} for item #{item}" unless effect.is_a?(Hash) && effect[text].is_a?(String)
+      gives = effect.fetch("gives", []).map do |gift|
+        @items[gift] or raise UnknownItemError.new("unknown item #{gift} given by #{key}")
+      end
+      add_note("#{key}/#{item}", effect)
+      [item, Effect.new(text: effect[text], gives: gives, takes: effect.fetch("takes", takes), once: effect["once"],
+                        title: effect["title"], announces: effect["announces"])]
+    end
+  end
+
+  def add_note(key, config)
+    note = config["note"] or return
+    raise "note of #{key} must be text" unless note.is_a?(String)
+    @notes[key] = note
+  end
+
+  def flag(config, name, description)
+    value = config.fetch(name, false)
+    raise "#{name} of #{description} must be true or false" unless [true, false].include?(value)
+    value
+  end
+
   # Not necessarily wrong, but probably a mistake.
   def check_way_back(location)
     location.exits.each do |way|
@@ -120,12 +164,21 @@ class Configuration
       name = item["name"]
       description = item["description"]
       case item["type"]
+      when nil
+        i = Item.new(id, name, description)
+      when "armor"
+        i = Armor.new(id, name, description, whole_number(item["protection"], 1, "protection of item #{id}"))
+      when "food"
+        i = Food.new(id, name, description, whole_number(item["heals"], 1, "heals of item #{id}"))
+      when "light"
+        i = Light.new(id, name, description)
       when "weapon"
         damage = whole_number(item.fetch("damage", 0), 0, "damage of item #{id}")
         i = Weapon.new(id, name, description, damage)
       else
         raise "unknown item type #{item["type"]}"
       end
+      add_note("item/#{id}", item)
       i.respawn = item["respawn"]
       unless i.respawn.nil? || seconds?(i.respawn)
         raise "respawn of item #{id} must be a number of seconds"
@@ -148,8 +201,11 @@ class Configuration
       else
         to = []
       end
-      safe = location.fetch("safe", false)
-      raise "safe of location #{id} must be true or false" unless [true, false].include?(safe)
+      lock_exits(id, to, location.fetch("locked", {}))
+      add_note("location/#{id}", location)
+      safe = flag(location, "safe", "location #{id}")
+      dark = flag(location, "dark", "location #{id}")
+      uses = parse_effects("location/#{id}", location.fetch("uses", {}), "text", takes: false)
       items = []
       if location.key?("items")
         target_items = location["items"]
@@ -157,13 +213,14 @@ class Configuration
           if @items.key?(target_item)
             item = @items[target_item].clone
             item.key = "#{id}/#{target_item}/#{items.count { |i| i.id == target_item } + 1}"
+            item.home = id
             items.push(item)
           else
             raise UnknownItemError.new("unknown item #{target_item} in location #{id}")
           end
         end
       end
-      l = Location.new(id, name, description, to, items, safe: safe)
+      l = Location.new(id, name, description, to, items, safe: safe, dark: dark, uses: uses)
       @logger.info("configured location: #{l}")
       @locations[id] = l
     end
@@ -207,7 +264,10 @@ class Configuration
       if location.nil?
         raise UnknownLocationError.new("unknown npc location #{npc["location"]}")
       end
-      n = NonPlayerCharacter.new(id, name, description, hitpoints, location, damage: damage, respawn: respawn, drops: drops, roams: roams, says: says)
+      n = NonPlayerCharacter.new(id, name, description, hitpoints, location, damage: damage, respawn: respawn, drops: drops, roams: roams, says: says,
+                                                                             wants: parse_effects("npc/#{id}", npc.fetch("wants", {}), "says", takes: true),
+                                                                             aggressive: flag(npc, "aggressive", "npc #{id}"), follows: flag(npc, "follows", "npc #{id}"))
+      add_note("npc/#{id}", npc)
       @logger.info("configured npc: #{n}")
       @npcs[id] = n
     end
