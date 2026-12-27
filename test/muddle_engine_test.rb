@@ -250,4 +250,23 @@ class MuddleEngineTest < Minitest::Test
     command(anna, "west") # there's nothing there
     assert_equal "Hall", anna.last("room")[:name]
   end
+
+  def test_npcs_stay_where_they_belong
+    path = { "a" => ["b"], "b" => ["a", "c"], "c" => ["b"] }
+    world = WORLD.merge(
+      "locations" => path.to_h { |id, to| [id, { "name" => id, "to" => to }] },
+      "npcs" => { "cat" => ["a", "b"], "dog" => false, "bird" => true }.to_h { |id, roams| [id, { "name" => id, "hitpoints" => 1, "location" => "a", "roams" => roams }] },
+    )
+    @configuration = Configuration.new(logger: Logger.new(nil))
+    @configuration.parse_dict(world)
+    @engine = MuddleEngine.new(@configuration, logger: Logger.new(nil), random: Random.new(1))
+    visited = Hash.new { |h, k| h[k] = [] }
+    (0..1000).each do |now|
+      @engine.tick(now)
+      @configuration.npcs.each { |id, npc| visited[id] |= [npc.location.id] }
+    end
+    assert_equal({ "cat" => %w[a b], "dog" => %w[a], "bird" => %w[a b c] }, visited.transform_values(&:sort))
+    @engine.restore({ "npcs" => { "dog" => "c", "cat" => "b" } }, {})
+    assert_equal %w[a b], [@configuration.npcs["dog"], @configuration.npcs["cat"]].map { |n| n.location.id }
+  end
 end

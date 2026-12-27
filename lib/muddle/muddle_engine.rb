@@ -159,7 +159,7 @@ class MuddleEngine
     (state["npcs"] || {}).each do |id, location_id|
       npc = @configuration.npcs[id]
       location = find_location(location_id)
-      npc.location = location if npc && location
+      npc.location = location if npc && location && npc.goes_to?(location)
     end
     restore_items(state["items"] || {}, characters)
   end
@@ -307,7 +307,8 @@ class MuddleEngine
   def roam(npc, now)
     return if npc.location.nil? || fighting?(npc)
     if npc.next_move_at && now >= npc.next_move_at
-      destination = find_location(npc.location.destinations.sample(random: @random))
+      destinations = npc.location.destinations.map { |id| find_location(id) }
+      destination = destinations.select { |location| npc.goes_to?(location) }.sample(random: @random)
       move(npc, destination) if destination
       npc.next_move_at = nil
     end

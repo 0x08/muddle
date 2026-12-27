@@ -70,6 +70,14 @@ class Configuration
     end
   end
 
+  def parse_roams(id, roams)
+    return roams if [true, false].include?(roams)
+    raise "roams of npc #{id} must be true, false or a list of locations" unless roams.is_a?(Array)
+    unknown = roams.reject { |location| @locations.key?(location) }
+    raise UnknownLocationError.new("npc #{id} roams in unknown location #{unknown.first}") if unknown.any?
+    roams
+  end
+
   def parse_drops(id, drops)
     drops.to_h do |item, value|
       raise UnknownItemError.new("unknown item #{item} dropped by npc #{id}") unless @items.key?(item)
@@ -167,6 +175,7 @@ class Configuration
       damage = whole_number(npc.fetch("damage", 0), 0, "damage of npc #{id}")
       respawn = whole_number(npc.fetch("respawn", 120), 1, "respawn of npc #{id}")
       drops = parse_drops(id, npc.fetch("drops", {}))
+      roams = parse_roams(id, npc.fetch("roams", true))
       if npc["location"].nil?
         raise "missing npc location"
       end
@@ -174,7 +183,7 @@ class Configuration
       if location.nil?
         raise UnknownLocationError.new("unknown npc location #{npc["location"]}")
       end
-      n = NonPlayerCharacter.new(id, name, description, hitpoints, location, damage: damage, respawn: respawn, drops: drops)
+      n = NonPlayerCharacter.new(id, name, description, hitpoints, location, damage: damage, respawn: respawn, drops: drops, roams: roams)
       @logger.info("configured npc: #{n}")
       @npcs[id] = n
     end

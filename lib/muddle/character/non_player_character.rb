@@ -8,8 +8,9 @@ class NonPlayerCharacter < Character
   # the engine.
   attr_accessor :next_move_at, :returns_at
 
-  # A defeated character returns to its home after respawn seconds.
-  def initialize(id, name, description, hitpoints, location, damage: 0, respawn: 120, drops: {})
+  # A defeated character returns to its home after respawn seconds. It roams
+  # everywhere (true), nowhere (false) or in a list of locations, by id.
+  def initialize(id, name, description, hitpoints, location, damage: 0, respawn: 120, drops: {}, roams: true)
     super(name, location, hitpoints)
     @id = id
     @description = description
@@ -17,5 +18,10 @@ class NonPlayerCharacter < Character
     @home = location
     @respawn = respawn
     @drops = drops
+    @roams = roams
+  end
+
+  def goes_to?(location)
+    location.equal?(@home) || @roams == true || (@roams && @roams.include?(location.id))
   end
 end

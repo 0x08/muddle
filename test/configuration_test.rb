@@ -243,11 +243,39 @@ class ConfigurationTest < Minitest::Test
     end
   end
 
-  # YAML could take n for "no".
+  def test_roams
+    [[[], nil], [["beach"], nil], [["nowhere"], UnknownLocationError], ["beach", RuntimeError], [nil, RuntimeError]].each do |roams, error|
+      config = world
+      config["npcs"]["npc"]["roams"] = roams
+      parse = -> { Configuration.new.parse_dict(config) }
+      error ? assert_raises(error, &parse) : parse.call
+    end
+  end
+
   def test_the_included_world
-    config = Configuration.new
+    log = StringIO.new
+    config = Configuration.new(logger: Logger.new(log))
     config.parse(File.expand_path("../config/muddle.yaml", __dir__))
-    ways = config.locations.transform_values { |l| l.exits.to_h { |e| [e.direction, e.destination] } }
-    assert_equal({ "beach" => { "n" => "north_beach", "s" => "south_beach" }, "north_beach" => { "s" => "beach" }, "south_beach" => { "n" => "beach" } }, ways)
+    refute_includes log.string, "WARN"
+
+    # YAML could take n for "no".
+    assert_equal %w[n e s w], config.locations["beach"].exits.map(&:direction)
+    config.locations.each_value do |location|
+      location.exits.each do |way|
+        back = config.locations[way.destination].exits.map(&:destination)
+        assert_includes back, location.id, "no way back from #{way.destination}"
+      end
+    end
+    assert_equal config.locations.keys.sort, reachable(config, config.start_location.id) { true }
+    config.npcs.each do |id, npc|
+      roams = npc.instance_variable_get(:@roams) || []
+      assert_empty roams - reachable(config, npc.home.id) { |l| npc.goes_to?(l) }, "#{id} can't get everywhere it roams"
+    end
+  end
+
+  def reachable(config, start, &allowed)
+    found = [start]
+    found.each { |id| found.concat(config.locations[id].destinations.select { |d| allowed.call(config.locations[d]) } - found) }
+    found.sort
   end
 end

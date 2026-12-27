@@ -46,6 +46,9 @@ Players see it behind the exit and can type it to go there. Each location lists
 its own exits, so remember the way back. Exits without a direction can be given
 as a list instead: `to: [cave]`.
 
+NPCs walk around everywhere, unless they have `roams: false` or a list of the
+locations they stay in.
+
 ### Fights
 
 Every blow does 1 or 2 damage, plus the `damage` of the attacker's best weapon
