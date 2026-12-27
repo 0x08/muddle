@@ -50,7 +50,7 @@ class MuddleEngine
   ALIASES = {
     "l" => "look", "examine" => "look", "x" => "look", "i" => "inventory",
     "inv" => "inventory", "take" => "get", "walk" => "go", "kill" => "attack", "hit" => "attack", "hp" => "health",
-    "drink" => "eat", "j" => "journal", "?" => "help",
+    "drink" => "eat", "j" => "journal", "?" => "help", "h" => "help",
   }.freeze
 
   COMMANDS = %w[look go get drop inventory attack health talk give use eat journal story say who help quit].freeze
@@ -138,6 +138,7 @@ class MuddleEngine
     return if text.empty?
     text = "say #{text[1..]}" if text.start_with?("'")
 
+    return if use_phrase(player, text)
     verb, argument = text.split(/\s+/, 2)
     verb = verb.downcase
     verb = ALIASES.fetch(verb, verb)

@@ -109,9 +109,13 @@ class Configuration
       gives = effect.fetch("gives", []).map do |gift|
         @items[gift] or raise UnknownItemError.new("unknown item #{gift} given by #{key}")
       end
+      phrases = effect.fetch("phrases", [])
+      unless phrases.is_a?(Array) && phrases.all? { |phrase| phrase.is_a?(String) && !phrase.strip.empty? }
+        raise "phrases of item #{item} in #{key} must be a list of texts"
+      end
       add_note("#{key}/#{item}", effect)
       [item, Effect.new(text: effect[text], gives: gives, takes: effect.fetch("takes", takes), once: effect["once"],
-                        title: effect["title"], announces: effect["announces"])]
+                        title: effect["title"], phrases: phrases.map { |phrase| Effect.plain(phrase) }, announces: effect["announces"])]
     end
   end
 

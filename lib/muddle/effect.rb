@@ -6,5 +6,11 @@
 # takes     whether the item itself is gone afterwards
 # once      whether every player can do this only once
 # title     how the player is known from then on
+# phrases   other things players can type to do this, such as "light bonfire"
 # announces what everyone in the world is told, with {player} for the name
-Effect = Struct.new(:text, :gives, :takes, :once, :title, :announces, keyword_init: true)
+Effect = Struct.new(:text, :gives, :takes, :once, :title, :phrases, :announces, keyword_init: true) do
+  # Upper case, articles and extra spaces make no difference in phrases.
+  def self.plain(phrase)
+    (phrase.downcase.split - %w[the a an]).join(" ")
+  end
+end

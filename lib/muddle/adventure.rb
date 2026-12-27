@@ -87,6 +87,22 @@ module Adventure
     end
   end
 
+  # Whether the text is a phrase for something that can be done here.
+  def use_phrase(player, text)
+    phrase = Effect.plain(text)
+    id, effect = player.location.uses.find { |_, e| e.phrases.include?(phrase) }
+    return false if effect.nil?
+    return true if too_dark?(player)
+    key = "location/#{player.location.id}/#{id}"
+    item = player.inventory.find { |i| i.id == id }
+    if item || (effect.once && player.done.include?(key))
+      perform(effect, key, player, item)
+    else
+      tell("You don't have what you need for that.", player)
+    end
+    true
+  end
+
   def opens_something?(player, item)
     player.location.exits.any? { |way| way.key == item.id }
   end
@@ -113,7 +129,10 @@ module Adventure
       tell("You receive: #{gift}.", player)
       add_note(player, "item/#{gift.id}")
     end
-    player.title = effect.title if effect.title
+    if effect.title
+      player.title = effect.title
+      tell("From now on you are known as #{player.name}, #{effect.title}.", player, style: "event")
+    end
     if effect.announces
       text = effect.announces.gsub("{player}", player.name)
       @players.each_value { |p| tell(text, p, style: "event") unless p.equal?(player) }

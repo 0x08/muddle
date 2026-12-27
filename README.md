@@ -82,6 +82,7 @@ location (`uses`):
       clearing:
         uses:
           matches:
+            phrases: ["light bonfire"]
             text: "You light the bonfire."
             gives: [marshmallow]
             takes: true
@@ -91,7 +92,8 @@ location (`uses`):
 
 Both accept the same settings. `takes` is whether the item is gone afterwards,
 which is the default for `wants` only. With `once`, every player can do it one
-time. `title` is shown behind the player's name in `who`.
+time. `title` is shown behind the player's name in `who`. In `uses`, `phrases` are
+other things that players can type instead of `use matches`.
 
 Locations, items, NPCs, `wants` and `uses` can have a `note`, which players find
 in their `journal` after they've seen, found, talked to or done it.

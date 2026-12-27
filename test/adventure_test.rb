@@ -41,7 +41,7 @@ class AdventureTest < Minitest::Test
                   "items" => %w[lamp key gem pie cake vest shirt] },
       "cave" => { "name" => "Cave", "to" => { "s" => "hall", "w" => "vault" }, "dark" => true, "note" => "A cave!" },
       "vault" => { "name" => "Vault", "to" => { "w" => "hall" },
-                   "uses" => { "ring" => { "text" => "Click.", "once" => true, "title" => "the clicker", "announces" => "{player} clicked!", "note" => "Clicked!" } } },
+                   "uses" => { "ring" => { "text" => "Click.", "phrases" => ["Press the button"], "once" => true, "title" => "the clicker", "announces" => "{player} clicked!", "note" => "Clicked!" } } },
       "yard" => { "name" => "Yard", "to" => { "n" => "hall", "s" => "shrine", "e" => "field" } },
       "field" => { "name" => "Field", "to" => { "w" => "yard" } },
       "shrine" => { "name" => "Shrine", "to" => { "n" => "yard" }, "safe" => true },
@@ -167,6 +167,19 @@ class AdventureTest < Minitest::Test
     assert_equal "In your journal:\n• A key!\n• A ring!\n• Clicked!", command(anna, "journal")
   end
 
+  def test_phrases
+    anna = join("Anna")
+    assert_match(/don't know how/, command(anna, "press button"))
+    command(anna, "get key", "get gem", "e")
+    assert_match(/don't have what you need/, command(anna, "press button"))
+    command(anna, "w", "give gem to hermit", "e", "PRESS  the button")
+    assert_includes anna.client.texts, "Click."
+    assert_includes anna.client.texts, "From now on you are known as Anna, the clicker."
+    command(anna, "drop ring")
+    assert_match(/already done/, command(anna, "press a button"))
+    assert_match(/look around/, command(anna, "h"))
+  end
+
   def test_giving_to_players
     anna = join("Anna")
     bob = join("Bob")
@@ -240,7 +253,7 @@ class AdventureTest < Minitest::Test
     [
       ["locations", { "locked" => { "w" => "key" } }], ["locations", { "locked" => { "n" => "nothing" } }], ["locations", { "dark" => "very" }],
       ["locations", { "uses" => { "key" => { "says" => "no text" } } }], ["locations", { "uses" => { "nothing" => { "text" => "" } } }],
-      ["locations", { "uses" => { "key" => { "text" => "", "gives" => ["nothing"] } } }], ["locations", { "note" => 5 }],
+      ["locations", { "uses" => { "key" => { "text" => "", "gives" => ["nothing"] } } }], ["locations", { "note" => 5 }], ["locations", { "uses" => { "key" => { "text" => "", "phrases" => "press" } } }],
       ["npcs", { "aggressive" => 1 }], ["npcs", { "follows" => "yes!" }], ["npcs", { "wants" => { "key" => "please" } }],
       ["items", { "type" => "food" }], ["items", { "type" => "armor", "protection" => 0 }], ["items", { "type" => "spaceship" }],
     ].each do |section, bad|
