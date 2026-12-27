@@ -49,13 +49,13 @@ class MuddleEngine
     story: read how it all began
     who: see who is playing
     bug <text>: tell the people behind this game what went wrong, or could be better
-    quit: leave the world; you keep what you carry
+    quit (switch): go back to your characters, to play another one or log out; you keep what you carry
   TEXT
 
   ALIASES = {
     "l" => "look", "examine" => "look", "x" => "look", "i" => "inventory",
     "inv" => "inventory", "take" => "get", "walk" => "go", "kill" => "attack", "hit" => "attack", "hp" => "health",
-    "drink" => "eat", "j" => "journal", "?" => "help", "h" => "help",
+    "drink" => "eat", "j" => "journal", "?" => "help", "h" => "help", "switch" => "quit",
   }.freeze
 
   COMMANDS = %w[look go get drop inventory attack health talk give use eat journal story say who bug help quit].freeze

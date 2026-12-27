@@ -28,6 +28,7 @@ function show(name) {
   if (page === name) return;
   page = name;
   for (const id of ["login", "menu", "game"]) $(id).hidden = id !== name;
+  $("switch").hidden = name !== "game";
   const first = { login: $("account"), menu: $("character"), game: input }[name];
   first.focus();
 }
@@ -157,6 +158,11 @@ function run(command, shown = command) {
   printLine(`> ${shown}`, "command");
   send({ type: "command", text: command });
 }
+
+// The menu has the other characters.
+$("switch").addEventListener("click", () => {
+  if (!send({ type: "command", text: "quit" })) input.focus(); // not connected
+});
 
 // The numbers below the logo
 
