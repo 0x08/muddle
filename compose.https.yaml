@@ -1,0 +1,32 @@
+# For a server on the internet. MUDDLE_DOMAIN must point to it, and ports 80
+# and 443 must be reachable from outside. See README.md.
+services:
+  muddle:
+    restart: unless-stopped
+    # Only through Caddy, so that nobody can play without HTTPS.
+    ports: !reset []
+    environment:
+      MUDDLE_BEHIND_PROXY: "true"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [muddle]
+    environment:
+      MUDDLE_DOMAIN: ${MUDDLE_DOMAIN:?set it to the domain name of this server}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - caddy_config:/config
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+
+volumes:
+  certificates:
+    name: muddle-certificates
+  caddy_config:
+    name: muddle-caddy-config

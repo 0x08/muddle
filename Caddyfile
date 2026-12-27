@@ -1,0 +1,9 @@
+# Used by compose.https.yaml. Caddy gets and renews the certificate by itself.
+{
+	admin off
+}
+
+{$MUDDLE_DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy muddle:8080
+}

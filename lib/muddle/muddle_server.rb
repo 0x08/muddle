@@ -3,9 +3,11 @@ require "async/http/endpoint"
 require "async/http/protocol/http11"
 require "async/http/server"
 require "async/websocket/adapters/http"
+require "ipaddr"
 require "json"
 require "logger"
 require "protocol/http/response"
+require_relative "admin_socket"
 require_relative "client"
 
 # Serves the web page and connects browsers to the engine over WebSockets.
@@ -67,12 +69,16 @@ class MuddleServer
     Process.clock_gettime(Process::CLOCK_MONOTONIC)
   end
 
-  def initialize(lobby, host: "0.0.0.0", port: 8080, silence_seconds: 60, state_file: nil, logger: Logger.new($stdout))
+  # Behind a proxy, addresses come from the X-Forwarded-For header. Anybody can
+  # send that, so it's ignored otherwise.
+  def initialize(lobby, host: "0.0.0.0", port: 8080, silence_seconds: 60, state_file: nil, admin_path: nil, behind_proxy: false, logger: Logger.new($stdout))
     @lobby = lobby
     @lobby.background = method(:in_background)
     # Browsers answer pings by themselves, so a silent connection is a dead one.
     @silence_seconds = silence_seconds
     @state_file = state_file
+    @admin_path = admin_path
+    @behind_proxy = behind_proxy
     @url = "http://#{host}:#{port}"
     @logger = logger
     @inbox = Thread::Queue.new
@@ -109,6 +115,7 @@ class MuddleServer
       task.async { run_jobs }
       task.async { loop { @inbox.push([:tick]); sleep(TICK_SECONDS) } }
       task.async { loop { sleep(SAVE_SECONDS); @inbox.push([:save]) } } if @state_file
+      task.async { |t| AdminSocket.new(@admin_path) { |request| administer(request) }.run(t) } if @admin_path
       Async::HTTP::Server.new(method(:call), bound, protocol: endpoint.protocol, scheme: endpoint.scheme).run
       @logger.info("listening on #{@url}")
       task.children.each(&:wait)
@@ -129,7 +136,7 @@ class MuddleServer
   def call(request)
     path = request.path.split("?", 2).first
     if path == "/ws"
-      Async::WebSocket::Adapters::HTTP.open(request, handler: Connection, extensions: nil) { |c| serve(c) } ||
+      Async::WebSocket::Adapters::HTTP.open(request, handler: Connection, extensions: nil) { |c| serve(c, address_of(request)) } ||
         respond(426, "WebSocket connections only\n")
     elsif !%w[GET HEAD].include?(request.method)
       respond(405, "Method not allowed\n")
@@ -150,6 +157,24 @@ class MuddleServer
     Protocol::HTTP::Response[status, HEADERS.merge("content-type" => type), [body]]
   end
 
+  # IPv6 users have a whole /64 network to themselves, so that counts as one.
+  def address_of(request)
+    forwarded = Array(request.headers["x-forwarded-for"]).last if @behind_proxy
+    address = IPAddr.new(forwarded || request.remote_address.ip_address.split("%").first).native
+    (address.ipv6? ? address.mask(64) : address).to_s
+  rescue IPAddr::Error, SocketError
+    nil
+  end
+
+  # Waits for the game loop to deal with a request from the administrator.
+  def administer(request)
+    return { error: "Unknown request." } unless request.is_a?(Hash) && request["action"] == "reset-password"
+    answer = Thread::Queue.new
+    @inbox.push([:reset_password, request["account"], answer])
+    account, result = answer.pop
+    account ? { account: account, password: result } : { error: result }
+  end
+
   def healthy?
     self.class.now - @last_tick < STALLED_SECONDS
   end
@@ -161,6 +186,9 @@ class MuddleServer
         case action
         when :receive then @lobby.receive(*arguments, now)
         when :disconnect then @lobby.disconnect(*arguments, now)
+        when :reset_password
+          name, answer = arguments
+          @lobby.reset_password(name, now) { |*result| answer.push(result) }
         when :job_done
           done, result = arguments
           done.call(result)
@@ -210,8 +238,8 @@ class MuddleServer
 
   # Handles one browser. The session is over as soon as reading, writing or
   # pinging ends.
-  def serve(connection)
-    client = Client.new
+  def serve(connection, address)
+    client = Client.new(address)
     finished = @sessions[client] = Thread::Queue.new
     tasks = [
       -> { read_messages(connection, client) },

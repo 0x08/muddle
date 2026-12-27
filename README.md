@@ -23,6 +23,22 @@ Or directly, with the Ruby version in `.ruby-version`:
 
 Then open http://localhost:8080. Run the tests with `bundle exec rake`.
 
+### On the internet
+
+Passwords need HTTPS as soon as other people play. On a server with a domain
+name pointing to it, and with ports 80 and 443 open, create a file `.env` in
+this directory:
+
+    COMPOSE_FILE=compose.yaml:compose.https.yaml
+    MUDDLE_DOMAIN=muddle.example.org
+
+All `docker compose` commands then include HTTPS, starting with:
+
+    docker compose up --build -d
+
+This puts [Caddy](https://caddyserver.com) in front of the game, which takes
+care of the certificate. The game itself no longer has a port of its own then.
+
 ## Settings
 
 | Variable             | Default                   |                              |
@@ -32,6 +48,8 @@ Then open http://localhost:8080. Run the tests with `bundle exec rake`.
 | `MUDDLE_HOST`        | `0.0.0.0`                 | address to listen on         |
 | `PORT`               | `8080`                    | port to listen on            |
 | `MUDDLE_MAX_PLAYERS` | `100`                     | players in the world at once |
+| `MUDDLE_MAX_ACCOUNTS` | `1000`                   | `0` stops new accounts, existing ones keep working |
+| `MUDDLE_BEHIND_PROXY` | `false`                  | `true` if people can only connect through a proxy that sets `X-Forwarded-For` |
 
 The world is a YAML file with `locations`, `items` and `npcs`; see
 `config/muddle.yaml`. New players appear in the location named by the optional
@@ -164,6 +182,16 @@ earlier connection. Characters keep their belongings and their place in the
 world, and can be renamed from the menu (type `quit` to get there).
 The menu is also where people change their password.
 
+At most 5 accounts a day can be created from one IP address, or from one /64
+network for IPv6.
+
+When somebody has forgotten their password:
+
+    docker compose exec muddle bin/muddle-admin reset-password Anna
+
+This shows a new password to pass on, and ends the session of anybody who was
+logged in.
+
 ## The saved world
 
 With `MUDDLE_STATE` set, everything is saved there every 10 seconds, when
@@ -179,6 +207,21 @@ things disappear, and the rest stays where it was. To reset the
 world but keep the accounts, stop the server and remove `npcs` and `items` from
 the state file.
 
+### Backups
+
+Once a day, and when the server starts, the state file is copied to the
+directory `backups` next to it. Copies are kept for 14 days. They're on the same
+disk, so also copy them to another machine now and then:
+
+    docker compose cp muddle:/data/backups ./somewhere-safe
+
+To go back to one of them:
+
+    docker compose stop
+    docker compose run --rm muddle ls /data/backups
+    docker compose run --rm muddle cp /data/backups/2026-12-27T093000.yaml /data/state.yaml
+    docker compose start
+
 ## Running it in a cluster
 
 - Run exactly **one replica** with the `Recreate` strategy: a second one would
@@ -186,5 +229,5 @@ the state file.
 - Mount a persistent volume on `/data`, with `fsGroup: 10001`.
 - `GET /healthz` works as liveness and readiness probe.
 - The container runs as a non-root user and only writes to `/data`.
-- Put HTTPS in front with an ingress that allows WebSockets on `/ws`. Without
-  it, passwords cross the network in plain text.
+- Put HTTPS in front with an ingress that allows WebSockets on `/ws`, and set
+  `MUDDLE_BEHIND_PROXY`. Without HTTPS, passwords cross the network in plain text.

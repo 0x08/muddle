@@ -7,9 +7,10 @@ require_relative "../lib/muddle/muddle_engine"
 
 class LobbyTest < Minitest::Test
   class FakeClient
-    attr_reader :events
+    attr_reader :events, :address
 
-    def initialize
+    def initialize(address = nil)
+      @address = address
       @events = []
       @closed = false
     end
@@ -387,5 +388,52 @@ class LobbyTest < Minitest::Test
     assert_equal({ online: 0, recent: 1 }, @lobby.statistics)
     clock.now += 5 * day
     assert_equal({ online: 0, recent: 0 }, @lobby.statistics)
+  end
+
+  def test_limit_on_new_accounts
+    from = ->(address, name, now) { send_message(FakeClient.new(address), "register", account: name, password: PASSWORD, now: now) }
+    5.times { |i| assert_nil from.("1.1.1.1", "Anna#{i}", 0).error }
+    assert_equal "name_taken", from.("1.1.1.1", "Anna0", 0).error
+    assert_equal "too_many_accounts", from.("1.1.1.1", "Eve", 86_399).error
+    assert_nil from.("2.2.2.2", "Bob", 86_399).error
+    assert_nil from.("1.1.1.1", "Eve", 86_400).error
+    assert_empty log_in("Anna0").menu
+  end
+
+  def test_limit_holds_for_simultaneous_registrations
+    jobs = []
+    @lobby.background = ->(work, &done) { jobs << -> { done.call(work.call) } }
+    clients = 8.times.map { |i| send_message(FakeClient.new("1.1.1.1"), "register", account: "Anna#{i}", password: PASSWORD) }
+    jobs.each(&:call)
+    assert_equal [nil] * 5 + ["too_many_accounts"] * 3, clients.map(&:error)
+  end
+
+  def test_maximum_number_of_accounts
+    engine = MuddleEngine.new(@configuration, logger: Logger.new(nil))
+    @lobby = Lobby.new(engine, passwords: FastPasswords, max_accounts: 1, logger: Logger.new(nil))
+    assert_nil register("Anna").error
+    assert_equal "no_new_accounts", register("Bob").error
+    assert_empty log_in("Anna").menu
+  end
+
+  def test_reset_password
+    anna = join("Anna")
+    5.times { log_in("Anna", "wrong password") }
+    assert_equal "locked", log_in("Anna").error
+    @lobby.accounts_changed?
+    result = nil
+    @lobby.reset_password("anna", 0) { |*r| result = r }
+    name, password = result
+    assert_equal "Anna", name
+    assert_operator password.length, :>=, 12
+    assert @lobby.accounts_changed?
+    assert anna.closed?
+    assert_equal "unknown_session", resume(anna).error
+    assert_equal "login_failed", log_in("Anna").error
+    assert_equal ["Anna"], log_in("Anna", password).menu
+    [nil, "Nobody", 5].each do |unknown|
+      @lobby.reset_password(unknown, 0) { |*r| result = r }
+      assert_equal [nil, "There is no account with that name."], result
+    end
   end
 end

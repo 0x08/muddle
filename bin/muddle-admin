@@ -1,0 +1,20 @@
+#!/usr/bin/env ruby
+# Manages a running game. Run it as the same user and with the same
+# MUDDLE_STATE as the server, e.g. inside its container.
+require_relative "../lib/muddle/admin_socket"
+
+action, account = ARGV
+if action != "reset-password" || account.nil? || ARGV.size != 2
+  abort "Usage: #{File.basename($0)} reset-password <account>"
+end
+state_path = ENV.fetch("MUDDLE_STATE", "")
+abort "Set MUDDLE_STATE to the state file of the server." if state_path.empty?
+
+begin
+  answer = AdminSocket.request("#{state_path}.sock", action: action, account: account)
+rescue Errno::ENOENT, Errno::ECONNREFUSED
+  abort "The server isn't running."
+end
+abort answer["error"] if answer["error"]
+puts "The new password of #{answer["account"]} is: #{answer["password"]}"
+puts "Ask them to change it: after logging in, with \"Change password\"."

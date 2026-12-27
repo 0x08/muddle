@@ -1,3 +1,4 @@
+require_relative "muddle/admin_socket"
 require_relative "muddle/configuration"
 require_relative "muddle/lobby"
 require_relative "muddle/muddle_engine"

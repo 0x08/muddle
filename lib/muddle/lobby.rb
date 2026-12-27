@@ -20,16 +20,21 @@ class Lobby
   SESSION_SECONDS = 12 * 60 * 60
   MAX_FAILED_LOGINS = 5
   LOCK_SECONDS = 60
+  # New accounts from one address in a day.
+  MAX_NEW_ACCOUNTS = 5
+  DAY_SECONDS = 24 * 60 * 60
   RECENT_SECONDS = 7 * 24 * 60 * 60
 
   # Runs slow work and then calls the block with the result, which is nil if
   # the work failed. The server replaces this to do the work in the background.
   attr_writer :background
 
-  def initialize(engine, passwords: Password, clock: Time, logger: Logger.new($stdout))
+  def initialize(engine, passwords: Password, clock: Time, max_accounts: 1000, logger: Logger.new($stdout))
     @engine = engine
     @passwords = passwords
     @clock = clock
+    @max_accounts = max_accounts
+    @registrations = [] # [address, time] of accounts created in the past day
     @logger = logger
     @background = ->(work, &done) { done.call(work.call) }
     @accounts = {} # folded name => Account
@@ -70,6 +75,30 @@ class Lobby
     @clients.each_key do |client|
       client.deliver(type: "message", style: "system", text: "The world is restarting. Hold on...")
       client.close
+    end
+  end
+
+  # For people who forgot their password. Calls the block with the name of the
+  # account and a new password, or with nil and an error.
+  def reset_password(name, now)
+    account = find_account(clean(name))
+    return yield(nil, "There is no account with that name.") if account.nil?
+    password = SecureRandom.alphanumeric(12)
+    @background.call(-> { @passwords.create(password) }) do |hash|
+      next yield(nil, "The server is too busy. Try again in a moment.") if hash.nil?
+      account.password_hash = hash
+      account.failed_logins = 0
+      account.locked_until = nil
+      # Whoever was logged in may not be the owner.
+      if (client = account.client)
+        @clients.delete(client)
+        detach(account, now)
+        say_goodbye(client, "Your password was reset. Please log in again.")
+      end
+      account.session = nil
+      @accounts_changed = true
+      @logger.info("password of account #{account.name} reset")
+      yield account.name, password
     end
   end
 
@@ -128,10 +157,13 @@ class Lobby
     elsif find_account(name)
       return refuse_taken_account(client)
     end
+    return if registration_refused?(client, now)
 
     process(client, -> { @passwords.create(password) }) do |hash|
       # Somebody else may have been quicker in the meantime.
       next refuse_taken_account(client) if find_account(name)
+      next if registration_refused?(client, now)
+      @registrations << [client.address, now]
       account = Account.new(name, hash)
       @accounts[fold(name)] = account
       @accounts_changed = true
@@ -139,6 +171,19 @@ class Lobby
       attach(account, client, now)
       show_menu(account)
     end
+  end
+
+  def registration_refused?(client, now)
+    @registrations.reject! { |_, time| now - time >= DAY_SECONDS }
+    if @accounts.size >= @max_accounts
+      refuse(client, "no_new_accounts", "This world doesn't accept new accounts at the moment.")
+    elsif client.address && @registrations.count { |address, _| address == client.address } >= MAX_NEW_ACCOUNTS
+      @logger.warn("too many new accounts from #{client.address}")
+      refuse(client, "too_many_accounts", "Too many new accounts from your network. Try again tomorrow.")
+    else
+      return false
+    end
+    true
   end
 
   def log_in(client, name, password, now)

@@ -4,7 +4,11 @@
 class Client
   MAX_QUEUED = 200
 
-  def initialize
+  # Where the browser is: an IP address, or nil if unknown.
+  attr_reader :address
+
+  def initialize(address = nil)
+    @address = address
     @outbox = Thread::Queue.new
   end
 
