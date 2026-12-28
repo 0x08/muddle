@@ -21,6 +21,8 @@ class Player < Character
   attr_reader :notes, :done
   # How the player is known, or nil.
   attr_accessor :title
+  # For how many seconds somebody has played this character.
+  attr_accessor :played
 
   def initialize(id, name, location)
     super(name, location, HITPOINTS)
@@ -30,6 +32,7 @@ class Player < Character
     @heard = Hash.new(0)
     @notes = []
     @done = []
+    @played = 0
   end
 
   def description

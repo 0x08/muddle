@@ -6,7 +6,8 @@ require_relative "../lib/muddle/admin_socket"
 USAGE = <<~TEXT
   Usage: muddle-admin <action>
 
-    accounts                  list all accounts, the latest players first
+    accounts                  list all accounts and how far they got, the latest
+                              players first
     reset-password <account>  give somebody a new password
     block <account>           throw somebody out, and don't let them log in again
     unblock <account>         let them log in again

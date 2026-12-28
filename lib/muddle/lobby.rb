@@ -27,6 +27,8 @@ class Lobby
   MAX_NEW_ACCOUNTS = 5
   DAY_SECONDS = 24 * 60 * 60
   RECENT_SECONDS = 7 * 24 * 60 * 60
+  # Whoever does nothing for this long has probably left the game open.
+  IDLE_SECONDS = 5 * 60
 
   # Runs slow work and then calls the block with the result, which is nil if
   # the work failed. The server replaces this to do the work in the background.
@@ -44,11 +46,13 @@ class Lobby
     @clients = {}.compare_by_identity # client => Account
     @waiting = {}.compare_by_identity # clients whose password is being processed
     @accounts_changed = false
+    @last_tick = nil
   end
 
   def receive(client, message, now)
     return if @waiting.key?(client)
     account = @clients[client]
+    account.active_at = now if account
     if account.nil?
       receive_from_stranger(client, message, now)
     elsif in_game?(account)
@@ -66,7 +70,10 @@ class Lobby
   # Lets time pass; called regularly by the game loop.
   def tick(now)
     @engine.tick(now)
+    passed = now - (@last_tick || now)
+    @last_tick = now
     @accounts.each_value do |account|
+      account.playing.played += passed if in_game?(account) && active?(account, now)
       # Once an hour is enough for those who play for days on end.
       touch(account) if in_game?(account) && @clock.now.to_i - account.last_played >= 3600
       next if account.session.nil? || account.client || now - account.disconnected_at < SESSION_SECONDS
@@ -144,6 +151,7 @@ class Lobby
       next if registration_refused?(client, now)
       @registrations << [client.address, now]
       account = Account.new(name, hash)
+      account.created = @clock.now.to_i
       @accounts[fold(name)] = account
       @accounts_changed = true
       @logger.info("account #{name} created")
@@ -367,6 +375,10 @@ class Lobby
     !account.playing.nil? && !account.client.nil? && account.playing.client.equal?(account.client)
   end
 
+  def active?(account, now)
+    !account.active_at.nil? && now - account.active_at < IDLE_SECONDS
+  end
+
   # Saving and restoring
 
   def account_state(account)
@@ -374,11 +386,13 @@ class Lobby
       "password" => account.password_hash,
       "session" => account.session,
       "playing" => account.playing&.id,
+      "created" => account.created,
       "last_played" => account.last_played,
       "blocked" => account.blocked,
       "characters" => account.characters.to_h do |c|
         [c.id, { "name" => c.name, "location" => c.location.id, "hitpoints" => c.hitpoints, "newcomer" => c.newcomer,
-                 "title" => c.title, "notes" => c.notes.dup, "done" => c.done.dup, "present" => @engine.present?(c) }]
+                 "title" => c.title, "notes" => c.notes.dup, "done" => c.done.dup, "played" => c.played.round,
+                 "present" => @engine.present?(c) }]
       end,
     }
   end
@@ -386,6 +400,7 @@ class Lobby
   def restore_account(name, saved, now)
     account = Account.new(name, saved["password"])
     account.session = saved["session"]
+    account.created = saved["created"]
     account.last_played = saved["last_played"]
     account.blocked = saved["blocked"] || false
     account.disconnected_at = now # they get the usual time to reconnect
@@ -394,6 +409,7 @@ class Lobby
       character.hitpoints = (c["hitpoints"] || character.max_hitpoints).clamp(1, character.max_hitpoints)
       character.newcomer = c["newcomer"] || false
       character.title = c["title"]
+      character.played = c["played"] || 0
       character.notes.concat(c["notes"] || [])
       character.done.concat(c["done"] || [])
       account.characters << character

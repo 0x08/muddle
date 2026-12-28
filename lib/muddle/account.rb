@@ -12,6 +12,10 @@ class Account
   attr_accessor :playing
   # When somebody last played, in seconds since 1970, or nil.
   attr_accessor :last_played
+  # When the account was created, or nil if that was before this was kept.
+  attr_accessor :created
+  # When they last did something, on the clock of the game loop.
+  attr_accessor :active_at
   # Whether the administrator keeps them out.
   attr_accessor :blocked
   attr_accessor :failed_logins, :locked_until

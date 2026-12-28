@@ -124,6 +124,11 @@ class MuddleEngine
     !player.nil? && @players.key?(player.id)
   end
 
+  # How many notes are in a player's journal, and how many there are to find.
+  def journal_progress(player)
+    [player.notes.count { |key| @configuration.notes.key?(key) }, @configuration.notes.size]
+  end
+
   def full?
     @players.size >= @max_players
   end

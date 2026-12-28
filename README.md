@@ -204,13 +204,16 @@ network for IPv6.
 
 | Action                     |                                                      |
 |----------------------------|------------------------------------------------------|
-| `accounts`                 | list all accounts, the latest players first          |
+| `accounts`                 | list all accounts and how far their characters got   |
 | `reset-password <account>` | give somebody a new password, and end their session  |
 | `block <account>`          | throw somebody out, and don't let them log in again  |
 | `unblock <account>`        | let them log in again                                |
 | `delete <account>`         | delete an account with all of its characters         |
 | `bugs`                     | read what players reported with the command `bug`    |
 | `close-bug <number>`       | remove a report from the list                        |
+
+The time played stops counting when somebody does nothing for five minutes.
+"At least" means that part of it was before this was kept.
 
 A blocked or deleted person can still create another account, unless
 `MUDDLE_MAX_ACCOUNTS` is `0`.

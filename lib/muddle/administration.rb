@@ -33,9 +33,27 @@ module Administration
         else
           "never played"
         end
-      names = account.characters.empty? ? "no characters" : account.characters.map(&:name).join(", ")
-      "#{account.name}#{" [blocked]" if account.blocked}: #{names} (#{seen})"
+      seen += ", created #{format_time(account.created)}" if account.created
+      characters = account.characters.map { |character| "\n    #{describe(character, account)}" }
+      characters = ["\n    no characters"] if characters.empty?
+      "#{account.name}#{" [blocked]" if account.blocked} (#{seen})#{characters.join}"
     end.join("\n")
+  end
+
+  # How far somebody got with a character.
+  def describe(character, account)
+    name = [character.name, character.title].compact.join(", ")
+    return "#{name}: never entered the world" if character.newcomer
+    found, total = @engine.journal_progress(character)
+    facts = ["in #{character.location.name}"]
+    facts << "journal #{found} of #{total}" if total > 0
+    # Time played wasn't kept from the start.
+    if account.created
+      facts << "played #{format_duration(character.played)}"
+    elsif character.played > 0
+      facts << "played at least #{format_duration(character.played)}"
+    end
+    "#{name}: #{facts.join("; ")}"
   end
 
   def list_bugs
@@ -111,6 +129,11 @@ module Administration
     return if client.nil?
     @clients.delete(client)
     say_goodbye(client, text)
+  end
+
+  def format_duration(seconds)
+    hours, minutes = (seconds / 60).floor.divmod(60)
+    hours > 0 ? "#{hours} h #{minutes} min" : "#{minutes} min"
   end
 
   def format_time(seconds)

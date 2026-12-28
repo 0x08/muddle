@@ -456,7 +456,7 @@ class LobbyTest < Minitest::Test
     assert_equal "unknown_session", resume(anna).error
     restart
     assert_equal "blocked", log_in("Anna").error
-    assert_match(/^Anna \[blocked\]: Anna \(last played/, admin("accounts")[:text])
+    assert_match(/^Anna \[blocked\] \(last played/, admin("accounts")[:text])
     admin("unblock", "Anna")
     assert_equal ["Anna"], log_in("Anna").menu
   end
@@ -493,7 +493,61 @@ class LobbyTest < Minitest::Test
     assert_equal "There are no accounts yet.", admin("accounts")[:text]
     register("Lurker")
     join("Anna")
-    assert_equal "Anna: Anna (playing now)\nLurker: no characters (never played)", admin("accounts")[:text]
+    bob = register("Bob")
+    send_message(bob, "create", name: "Bobby")
+    time = '\d{4}-\d\d-\d\d \d\d:\d\d UTC'
+    text = admin("accounts")[:text]
+    assert_match(/\AAnna \(playing now, created #{time}\)\n    Anna: in The beach; played 0 min$/, text)
+    assert_match(/^Lurker \(never played, created #{time}\)\n    no characters$/, text)
+    assert_match(/^Bob \(never played, created #{time}\)\n    Bobby: never entered the world$/, text)
+  end
+
+  def test_progress
+    world = Marshal.load(Marshal.dump(WORLD))
+    world["items"]["rusty_sword"]["note"] = "There is a sword."
+    world["npcs"]["parrot"]["note"] = "There is a parrot."
+    start(world)
+    anna = join("Anna")
+    command(anna, "get sword")
+    command(anna, "go north")
+    assert_match(/Anna: in North beach; journal 1 of 2;/, admin("accounts")[:text])
+    @configuration.notes.clear
+    assert_match(/Anna: in North beach; played/, admin("accounts")[:text])
+  end
+
+  def test_time_played
+    anna = join("Anna")
+    played = -> { admin("accounts")[:text][/; played (.*)$/, 1] }
+    (0..200).step(10) { |now| @lobby.tick(now) }
+    assert_equal "3 min", played.()
+    # Whoever leaves the game open isn't playing.
+    (210..5000).step(10) { |now| @lobby.tick(now) }
+    assert_equal "4 min", played.()
+    (5000..8600).step(100) do |now|
+      send_message(anna, "command", text: "look", now: now)
+      @lobby.tick(now)
+    end
+    assert_equal "1 h 4 min", played.()
+    command(anna, "quit") # in the menu
+    @lobby.tick(8700)
+    assert_equal "1 h 4 min", played.()
+    restart
+    assert_equal "1 h 4 min", played.()
+  end
+
+  def test_accounts_from_before_time_was_kept
+    join("Anna")
+    state = @lobby.state
+    account = state["accounts"]["Anna"]
+    account.delete("created")
+    account["characters"].each_value { |c| c.delete("played") }
+    start(WORLD)
+    @lobby.restore(state, 0)
+    assert_match(/\AAnna \(last played [^,]*\)\n    Anna: in The beach\z/, admin("accounts")[:text])
+    anna = log_in("Anna")
+    send_message(anna, "play", name: "Anna")
+    [0, 100].each { |now| @lobby.tick(now) }
+    assert_match(/in The beach; played at least 1 min\z/, admin("accounts")[:text])
   end
 
   def test_bugs
