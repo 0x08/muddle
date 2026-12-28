@@ -285,7 +285,7 @@ class MuddleEngineTest < Minitest::Test
     assert_equal "Anna talks to Drunken sailor.", bob.texts.last
     command(bob, "talk sailor") # starts at the beginning for everyone
     { "talk sailor" => nil, "talk parrot" => "Parrot doesn't answer.", "talk with anna" => "Just say something. Anna can hear you.",
-      "talk to" => "You don't see them here.", "talk" => "Talk to who?", "talk nobody" => "You don't see them here." }.each do |text, answer|
+      "talk to" => "Talk to who? Here you can talk to: Drunken sailor, Parrot.", "talk" => "Talk to who? Here you can talk to: Drunken sailor, Parrot.", "talk nobody" => "You don't see them here." }.each do |text, answer|
       command(bob, text)
       assert_equal answer, bob.texts.last, text if answer
     end
@@ -293,5 +293,45 @@ class MuddleEngineTest < Minitest::Test
     command(anna, "attack sailor")
     command(anna, "talk sailor")
     assert_equal "Drunken sailor is in no mood to talk.", anna.texts.last
+  end
+
+  def start_talking(npcs)
+    world = Marshal.load(Marshal.dump(WORLD))
+    npcs.each { |id| world["npcs"][id].merge!("location" => "beach", "says" => ["I am the #{id}."], "roams" => false) }
+    (world["npcs"].keys - npcs).each { |id| world["npcs"][id]["location"] = "pit" }
+    @configuration = Configuration.new(logger: Logger.new(nil))
+    @configuration.parse_dict(world)
+    @engine = MuddleEngine.new(@configuration, logger: Logger.new(nil))
+    join("Anna")
+  end
+
+  def test_other_ways_to_talk
+    anna = start_talking(["sailor"])
+    ["talk", "talk to", "ask", "ask sailor", "ask the sailor about the lamp", "ask about rum", "speak with sailor",
+     "hello", "Hi sailor", "greet the sailor"].each do |text|
+      anna.events.clear
+      command(anna, text)
+      assert_equal ["Drunken sailor says: I am the sailor."], anna.texts, text
+    end
+    command(anna, "hello world")
+    assert_equal "You say: Hello world", anna.texts.last
+    bob = join("Bob")
+    command(anna, "hello") # could be meant for Bob
+    assert_equal "Anna says: Hello", bob.texts.last
+    command(anna, "ask bob")
+    assert_equal "Just say something. Bob can hear you.", anna.texts.last
+  end
+
+  def test_nobody_or_several_to_talk_to
+    anna = start_talking([])
+    { "talk" => "There is nobody here to talk to.", "hello" => "You say: Hello" }.each do |text, answer|
+      command(anna, text)
+      assert_equal answer, anna.texts.last
+    end
+    anna = start_talking(%w[sailor parrot])
+    %w[talk hello].each do |text|
+      command(anna, text)
+      assert_equal "Talk to who? Here you can talk to: Drunken sailor, Parrot.", anna.texts.last
+    end
   end
 end

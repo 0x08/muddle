@@ -147,7 +147,8 @@ can look different to them. The last one that applies counts:
 
 NPCs answer people who `talk` to them if they have a list of lines, `says`.
 Everyone hears those in order, starting at the first. The optional top-level
-`story` is told to new characters.
+`story` is told to new characters. `hint` is shown when somebody starts to play,
+until they have more than one note in their journal: tell them what to try first.
 
 These top-level settings determine the pace:
 

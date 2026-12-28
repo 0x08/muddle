@@ -17,6 +17,8 @@ class Configuration
   attr_reader :item_loss_chance
   # Told to new characters; nil if there's none.
   attr_reader :story
+  # Told to whoever has yet to get going; nil if there's none.
+  attr_reader :hint
   # What players write in their journal, by the key of what it's about.
   attr_reader :notes
   # How long it takes to regain one hitpoint, and how long NPCs stay somewhere.
@@ -59,6 +61,8 @@ class Configuration
     @item_loss_chance = chance(config.fetch("item_loss_chance", @item_loss_chance), "item_loss_chance")
     @story = config["story"]
     raise "story must be text" unless @story.nil? || @story.is_a?(String)
+    @hint = config["hint"]
+    raise "hint must be text" unless @hint.nil? || @hint.is_a?(String)
     @heal_seconds = config.fetch("heal_seconds", @heal_seconds)
     raise "heal_seconds must be a number above 0" unless seconds?(@heal_seconds)
     parse_roam_seconds(config["roam_seconds"]) if config.key?("roam_seconds")

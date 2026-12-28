@@ -12,6 +12,7 @@
 # bonfire in the clearing.
 
 story: "Everybody in the village talks about the great bonfire that used to burn in the old garden. Nobody remembers why it went out."
+hint: "Not sure what to do? Type get lantern to take it with you, and look for somebody to talk to in the garden."
 
 locations:
   gate:

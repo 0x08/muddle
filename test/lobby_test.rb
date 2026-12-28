@@ -325,6 +325,30 @@ class LobbyTest < Minitest::Test
     assert_equal "Your health is 7 of 20.", anna.texts.last
   end
 
+  def test_hint_until_players_get_going
+    world = Marshal.load(Marshal.dump(WORLD)).merge("hint" => "Try this.")
+    world["locations"]["beach"]["note"] = "A beach."
+    world["items"]["rusty_sword"]["note"] = "A sword."
+    start(world)
+    anna = join("Anna")
+    assert_equal "Try this.", anna.texts.last
+    again = ->(client) { command(client, "quit"); client.events.clear; send_message(client, "play", name: "Anna").texts }
+    anna = resume(anna) # only lost the connection
+    refute_includes anna.texts, "Try this."
+    assert_includes again.(anna), "Try this."
+    command(anna, "get sword")
+    refute_includes again.(anna), "Try this."
+  end
+
+  def test_hint_without_notes_is_for_newcomers
+    start(WORLD.merge("hint" => "Try this."))
+    anna = join("Anna")
+    assert_equal "Try this.", anna.texts.last
+    command(anna, "quit")
+    anna.events.clear
+    refute_includes send_message(anna, "play", name: "Anna").texts, "Try this."
+  end
+
   def test_the_story_is_told_once
     start(WORLD.merge("story" => "Once upon a time."))
     anna = register("Anna")

@@ -155,7 +155,8 @@ module Adventure
   def add_note(player, key)
     return if player.notes.include?(key) || !@configuration.notes.key?(key)
     player.notes << key
-    tell("(You add something to your journal.)", player, style: "event")
+    how = " Type journal to read it." if player.notes.size == 1
+    tell("(You add something to your journal.#{how})", player, style: "event")
   end
 
   def journal(player, _argument)

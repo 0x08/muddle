@@ -56,9 +56,10 @@ class MuddleEngine
     "l" => "look", "examine" => "look", "x" => "look", "i" => "inventory",
     "inv" => "inventory", "take" => "get", "walk" => "go", "kill" => "attack", "hit" => "attack", "hp" => "health",
     "drink" => "eat", "j" => "journal", "?" => "help", "h" => "help", "switch" => "quit",
+    "search" => "look", "ask" => "talk", "speak" => "talk", "hi" => "hello", "hey" => "hello", "greet" => "hello",
   }.freeze
 
-  COMMANDS = %w[look go get drop inventory attack health talk give use eat journal story say who bug help quit].freeze
+  COMMANDS = %w[look go get drop inventory attack health talk hello give use eat journal story say who bug help quit].freeze
 
   def initialize(configuration, max_players: 100, logger: Logger.new($stdout), random: Random.new, clock: Time)
     @configuration = configuration
@@ -93,6 +94,7 @@ class MuddleEngine
   def enter(player, client)
     player.client = client
     player.disconnected_at = nil
+    lost = player.newcomer || (!present?(player) && getting_started?(player))
     unless present?(player)
       @players[player.id] = player
       @logger.info("player #{player} entered")
@@ -104,6 +106,7 @@ class MuddleEngine
       story(player) if @configuration.story
     end
     look(player)
+    tell(@configuration.hint, player, style: "hint") if lost && @configuration.hint
   end
 
   def leave(player)
@@ -177,7 +180,7 @@ class MuddleEngine
     elsif Location.direction(text)
       tell("You can't go there from here.", player)
     else
-      tell("You don't know how to do that. Type help to see what you can do.", player)
+      tell("You don't know how to do that. Try look, talk, get, use or go, or type help to see everything you can do.", player)
     end
   end
 
@@ -216,6 +219,12 @@ class MuddleEngine
   end
 
   private
+
+  # The first note may come by itself, from the place where everyone starts.
+  def getting_started?(player)
+    found, total = journal_progress(player)
+    total > 1 && found <= 1
+  end
 
   # In another world, most of what players carry doesn't exist.
   def check_same_world(npcs)
@@ -338,10 +347,17 @@ class MuddleEngine
   end
 
   def talk(player, argument)
-    query = argument.sub(/\A(to|with)\s+/i, "")
-    return tell("Talk to who?", player) if query.empty?
     return if too_dark?(player)
-    character = find(characters_in(player.location) - [player], query)
+    query = argument.sub(/\A(to|with)(\s+|\z)/i, "")
+    subject = /(\A|\s+)about\b.*/i # people decide for themselves what they talk about
+    others = characters_in(player.location) - [player]
+    character = find(others, query) || find(others, query.sub(subject, ""))
+    if character.nil? && query.sub(subject, "").empty?
+      npcs = others.grep_v(Player)
+      return tell("There is nobody here to talk to.", player) if npcs.empty?
+      return tell("Talk to who? Here you can talk to: #{npcs.map(&:name).join(", ")}.", player) if npcs.size > 1
+      character = npcs.first
+    end
     if character.nil?
       tell("You don't see them here.", player)
     elsif character.is_a?(Player)
@@ -361,6 +377,17 @@ class MuddleEngine
 
   def story(player, _argument = "")
     tell(@configuration.story || "Nobody remembers how it all began.", player)
+  end
+
+  # Greeting an NPC starts a conversation; players just hear it.
+  def hello(player, argument)
+    others = lit?(player.location) ? characters_in(player.location) - [player] : []
+    npcs = others.grep_v(Player)
+    if argument.empty? ? npcs.any? && npcs == others : find(npcs, argument)
+      talk(player, argument)
+    else
+      say(player, "Hello #{argument}")
+    end
   end
 
   def bug(player, argument)

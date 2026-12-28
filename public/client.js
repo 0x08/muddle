@@ -115,6 +115,16 @@ function button(text, className, action) {
   return node;
 }
 
+// Keep the latest text in view when the room for it changes, e.g. because the
+// keyboard of a phone appears. Unless somebody is reading back.
+let following = true;
+log.addEventListener("scroll", () => {
+  following = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+});
+new ResizeObserver(() => {
+  if (following) log.scrollTop = log.scrollHeight;
+}).observe(log);
+
 function print(...nodes) {
   const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   log.append(...nodes);
@@ -136,21 +146,32 @@ function exitsLabel(room) {
   return room.exits.length ? "Exits: " : "There is no way out.";
 }
 
+// A line of buttons, separated by commas.
+function choices(label, things, makeButton) {
+  const line = element("p", "", label);
+  things.forEach((thing, index) => {
+    if (index) line.append(", ");
+    line.append(makeButton(thing));
+  });
+  return line;
+}
+
+function choice(text, action, command, shown) {
+  const node = button(text, "", () => {
+    run(command, shown);
+    input.focus();
+  });
+  node.title = `${action} ${text}`;
+  return node;
+}
+
 function printRoom(room) {
   const nodes = [element("h2", "", room.name)];
   if (room.description) nodes.push(element("p", "", room.description));
   if (room.safe) nodes.push(element("p", "event", "It is safe here: nobody can fight."));
-  if (room.items.length) nodes.push(element("p", "", `On the ground: ${room.items.join(", ")}`));
-  if (room.characters.length) nodes.push(element("p", "", `Also here: ${room.characters.join(", ")}`));
-  const exits = element("p", "", exitsLabel(room));
-  room.exits.forEach((exit, index) => {
-    if (index) exits.append(", ");
-    exits.append(button(exitName(exit), "", () => {
-      run(`go ${exit.id}`, `go ${exit.name}`);
-      input.focus();
-    }));
-  });
-  nodes.push(exits);
+  if (room.items.length) nodes.push(choices("On the ground: ", room.items, (item) => choice(item, "Pick up", `get ${item}`)));
+  if (room.characters.length) nodes.push(choices("Also here: ", room.characters, (name) => choice(name, "Talk to", `talk to ${name}`)));
+  nodes.push(choices(exitsLabel(room), room.exits, (exit) => choice(exitName(exit), "Go to", `go ${exit.id}`, `go ${exit.name}`)));
   print(...nodes);
 }
 
