@@ -53,12 +53,16 @@ function showLogin() {
 }
 
 function showMenu(menu) {
-  $("characters").replaceChildren(...menu.characters.map(characterRow));
+  const several = menu.worlds.length > 1;
+  $("worlds").hidden = !several;
+  $("switch").textContent = several ? "Switch character or world" : "Switch character";
+  $("worlds").replaceChildren(...(several ? menu.worlds.flatMap(describeWorld) : []));
+  $("characters").replaceChildren(...menu.characters.map((character) => characterRow(character, menu.worlds)));
   $("create-form").hidden = menu.full;
   $("character").value = "";
   showPasswordForm(false);
   show("menu");
-  const play = $("characters").querySelector("button");
+  const play = $("characters").querySelector("button.primary");
   if (play) play.focus();
 }
 
@@ -69,13 +73,38 @@ function showPasswordForm(visible) {
   $("password-open").hidden = visible;
 }
 
-function characterRow(character) {
+function describeWorld(world) {
+  const name = element("dt", "", world.name);
+  if (world.online) name.append(element("span", "online", ` (${world.online} playing now)`));
+  return world.summary ? [name, element("dd", "", world.summary)] : [name];
+}
+
+// With one world, there's one line: the character. Otherwise there's another
+// one below it for every world.
+function characterRow(character, worlds) {
   const row = element("li");
   const line = element("div", "row");
   const who = element("span", "who", character.name);
-  who.append(element("span", "where", character.location));
-  const play = button("Play", "primary", () => request({ type: "play", name: character.name }));
-  play.setAttribute("aria-label", `Play ${character.name}`);
+  const several = worlds.length > 1;
+  const place = (world) => element("span", "where", character.places[world.id] || "Not started yet");
+  const playButton = (world) => {
+    const main = !several || world.id === (character.last || worlds[0].id);
+    const play = button("Play", main ? "primary" : "", () => request({ type: "play", name: character.name, world: world.id }));
+    play.setAttribute("aria-label", several ? `Play ${character.name} in ${world.name}` : `Play ${character.name}`);
+    return play;
+  };
+  const lines = [line];
+  if (several) {
+    for (const world of worlds) {
+      const visit = element("div", "row world");
+      const where = element("span", "who", world.name);
+      where.append(place(world));
+      visit.append(where, playButton(world));
+      lines.push(visit);
+    }
+  } else {
+    who.append(place(worlds[0]));
+  }
   const rename = button("Rename", "", () => {
     const form = element("form", "row");
     const name = element("input");
@@ -84,7 +113,7 @@ function characterRow(character) {
     name.required = true;
     name.setAttribute("aria-label", `New name for ${character.name}`);
     const save = element("button", "primary", "Save");
-    const cancel = button("Cancel", "", () => { row.replaceChildren(line); rename.focus(); });
+    const cancel = button("Cancel", "", () => { row.replaceChildren(...lines); rename.focus(); });
     form.append(name, save, cancel);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -94,8 +123,8 @@ function characterRow(character) {
     name.select();
   });
   rename.setAttribute("aria-label", `Rename ${character.name}`);
-  line.append(who, play, rename);
-  row.append(line);
+  line.append(who, ...(several ? [] : [playButton(worlds[0])]), rename);
+  row.append(...lines);
   return row;
 }
 
@@ -274,12 +303,14 @@ function receive(event) {
     case "menu":
       showMenu(event);
       break;
-    case "playing":
-      if (log.dataset.character !== event.name) log.replaceChildren();
-      log.dataset.character = event.name;
+    case "playing": {
+      const player = `${event.name} in ${event.world}`;
+      if (log.dataset.player !== player) log.replaceChildren();
+      log.dataset.player = player;
       show("game");
       setTimeout(updateStatistics, 1000); // now includes us
       break;
+    }
     case "room":
       printRoom(event);
       break;

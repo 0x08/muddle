@@ -11,6 +11,10 @@
 # key to the shed. Find the matches in there, with the lantern, and light the
 # bonfire in the clearing.
 
+id: garden # never change this once people play: their progress is saved under it
+name: "The old garden"
+summary: "A short walk for beginners. Somebody has to light the bonfire."
+
 story: "Everybody in the village talks about the great bonfire that used to burn in the old garden. Nobody remembers why it went out."
 hint: "Not sure what to do? Type get lantern to take it with you, and look for somebody to talk to in the garden."
 

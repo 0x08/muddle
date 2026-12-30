@@ -10,6 +10,11 @@ require_relative "character/non_player_character"
 require_relative "error/error"
 
 class Configuration
+  # What tells this world apart from others in the saved state. By default it
+  # comes from the name of the file.
+  attr_reader :id
+  # What players see when they choose a world. The summary can be nil.
+  attr_reader :name, :summary
   attr_reader :locations, :items, :npcs, :start_location
   # Whether players can attack each other.
   attr_reader :pvp
@@ -25,6 +30,7 @@ class Configuration
   attr_reader :heal_seconds, :roam_seconds
 
   def initialize(logger: Logger.new($stdout))
+    @id = "world"
     @locations = {}
     @items = {}
     @npcs = {}
@@ -37,6 +43,7 @@ class Configuration
   end
 
   def parse_dict(config)
+    parse_names(config)
     parse_settings(config)
     parse_items(config["items"])
     parse_locations(config["locations"])
@@ -46,7 +53,11 @@ class Configuration
   end
 
   def parse(filename)
-    parse_dict(YAML.load_file(filename))
+    @id = File.basename(filename, ".*")
+    @id = File.basename(File.dirname(File.expand_path(filename))) if @id == "world"
+    config = YAML.load_file(filename)
+    raise "#{filename} isn't a world" unless config.is_a?(Hash)
+    parse_dict(config)
   end
 
   def find_location(id)
@@ -54,6 +65,15 @@ class Configuration
   end
 
   private
+
+  def parse_names(config)
+    @id = config.fetch("id", @id)
+    raise "id must be a word of letters, digits, - or _" unless @id.is_a?(String) && @id.match?(/\A[\w-]+\z/)
+    @name = config.fetch("name", @id)
+    @summary = config["summary"]
+    raise "name must be text" unless @name.is_a?(String) && !@name.strip.empty?
+    raise "summary must be text" unless @summary.nil? || @summary.is_a?(String)
+  end
 
   def parse_settings(config)
     @pvp = config.fetch("pvp", @pvp)

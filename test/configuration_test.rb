@@ -296,4 +296,15 @@ class ConfigurationTest < Minitest::Test
       wrong ? assert_raises(RuntimeError, &parse) : parse.call
     end
   end
+
+  def test_names
+    config = Configuration.new(logger: Logger.new(nil))
+    config.parse_dict(world)
+    assert_equal ["world", "world", nil], [config.id, config.name, config.summary]
+    config.parse_dict(world(id: "old-garden", name: "The old garden", summary: "Weeds."))
+    assert_equal ["old-garden", "The old garden", "Weeds."], [config.id, config.name, config.summary]
+    [{ id: "" }, { id: "a b" }, { id: "../a" }, { id: 5 }, { name: " " }, { name: 5 }, { summary: ["a"] }].each do |bad|
+      assert_raises(RuntimeError, bad.inspect) { Configuration.new(logger: Logger.new(nil)).parse_dict(world(**bad)) }
+    end
+  end
 end

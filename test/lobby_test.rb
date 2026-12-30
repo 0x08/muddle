@@ -303,7 +303,7 @@ class LobbyTest < Minitest::Test
     command(anna, "go north")
     command(anna, "drop sword")
     before = restart(world)
-    assert_equal 2, before["items"].size
+    assert_equal 2, before["worlds"]["world"]["items"].size
     anna = resume(anna, now: 1000)
     assert_equal ["Rusty old sword"], anna.last("room")[:items]
     command(anna, "i")
@@ -318,7 +318,7 @@ class LobbyTest < Minitest::Test
   def test_health_survives_a_restart
     anna = join("Anna")
     state = YAML.safe_load(YAML.dump(@lobby.state))
-    state["accounts"]["Anna"]["characters"].each_value { |c| c["hitpoints"] = 7 }
+    state["accounts"]["Anna"]["characters"].each_value { |c| c["worlds"]["world"]["hitpoints"] = 7 }
     start(WORLD)
     @lobby.restore(state, 0)
     command(anna = resume(anna), "health")
@@ -564,7 +564,7 @@ class LobbyTest < Minitest::Test
     state = @lobby.state
     account = state["accounts"]["Anna"]
     account.delete("created")
-    account["characters"].each_value { |c| c.delete("played") }
+    account["characters"].each_value { |c| c["worlds"]["world"].delete("played") }
     start(WORLD)
     @lobby.restore(state, 0)
     assert_match(/\AAnna \(last played [^,]*\)\n    Anna: in The beach\z/, admin("accounts")[:text])

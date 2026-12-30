@@ -1,0 +1,53 @@
+# Saved by commit 5ae74f2, the last version with a single world. See
+# several_worlds_test.rb.
+---
+version: 2
+accounts:
+  Anna:
+    password: hash of 1110
+    session: 89bcc1955df00dec42365f040d16f5059f3f0d10d4930a17de60b3f41d78ded0
+    playing: d61fdcdcb4be5917
+    created: 1798673744
+    last_played: 1798673744
+    blocked: false
+    characters:
+      d61fdcdcb4be5917:
+        name: Anna
+        location: north_beach
+        hitpoints: 20
+        newcomer: false
+        title:
+        notes: []
+        done: []
+        played: 0
+        present: true
+  Bob:
+    password: hash of 1110
+    session: 60b029d001d2dbde11ae6f18b5b242293a5e96bb5c582a43789f7cf23ee7abfd
+    playing:
+    created: 1798673744
+    last_played:
+    blocked: false
+    characters:
+      fde42c91de8ce083:
+        name: Newbie
+        location: beach
+        hitpoints: 20
+        newcomer: true
+        title:
+        notes: []
+        done: []
+        played: 0
+        present: false
+npcs:
+  parrot: north_beach
+items:
+  beach/rusty_sword/1:
+    character: d61fdcdcb4be5917
+bugs:
+- number: 1
+  time: 1798673744
+  player: d61fdcdcb4be5917
+  character: Anna
+  location: north_beach
+  text: too sandy

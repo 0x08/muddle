@@ -4,7 +4,10 @@ require "yaml"
 # Keeps the state of the world in a YAML file, with a copy of every day in the
 # directory "backups" next to it.
 class StateFile
-  VERSION = 2 # version 1 had no accounts yet; its world can still be used
+  VERSION = 3
+  # Before several worlds were possible (2), and before accounts (1). The lobby
+  # still understands those.
+  OLDER_VERSIONS = [1, 2].freeze
 
   HOUR = 60 * 60
   DAY = 24 * HOUR
@@ -22,11 +25,12 @@ class StateFile
   def load
     return unless File.exist?(@path)
     state = YAML.safe_load_file(@path)
-    unless state.is_a?(Hash) && [1, VERSION].include?(state["version"])
+    unless state.is_a?(Hash) && [*OLDER_VERSIONS, VERSION].include?(state["version"])
       raise "#{@path} is not a saved world of version #{VERSION}"
     end
-    # The world may have changed, so this could be the last good version.
-    back_up(HOUR)
+    # The world may have changed, so this could be the last good version. It
+    # certainly is for an older version of the game.
+    back_up(state["version"] == VERSION ? HOUR : 0)
     state
   end
 

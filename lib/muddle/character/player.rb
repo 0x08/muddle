@@ -7,6 +7,8 @@ class Player < Character
   HITPOINTS = 20
 
   attr_reader :id, :inventory
+  # The engine of the world this player is in.
+  attr_accessor :world
   attr_writer :name
   # The connected client, or nil while the player is disconnected.
   attr_accessor :client, :disconnected_at

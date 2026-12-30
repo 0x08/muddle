@@ -13,7 +13,7 @@ class StateFileTest < Minitest::Test
       file = StateFile.new(path)
       file.save("npcs" => { "sailor" => "beach" })
       file.save("npcs" => { "sailor" => "north_beach" })
-      assert_equal({ "version" => 2, "npcs" => { "sailor" => "north_beach" } }, StateFile.new(path).load)
+      assert_equal({ "version" => 3, "npcs" => { "sailor" => "north_beach" } }, StateFile.new(path).load)
       assert_equal 0o600, File.stat(path).mode & 0o777
       assert_equal [path], Dir.glob("#{File.dirname(path)}/*.*")
     end
@@ -21,11 +21,21 @@ class StateFileTest < Minitest::Test
 
   def test_unusable_files_are_refused
     with_path do |path|
-      ["", "version: 3", "just text", "a: [", "--- !ruby/object:Object {}"].each do |content|
+      ["", "version: 4", "just text", "a: [", "--- !ruby/object:Object {}"].each do |content|
         File.write(path, content)
         assert_raises(StandardError, content) { StateFile.new(path).load }
         assert_equal content, File.read(path)
       end
+    end
+  end
+
+  def test_an_older_version_is_always_backed_up
+    with_path do |path|
+      file = StateFile.new(path)
+      2.times { |i| file.save("day" => i) } # makes a backup
+      File.write(path, YAML.dump("version" => 2, "day" => "old"))
+      assert_equal "old", StateFile.new(path, clock: Clock.new(Time.now + 5)).load["day"]
+      assert_equal [0, "old"], backups(path).map { |f| YAML.load_file(f)["day"] }
     end
   end
 

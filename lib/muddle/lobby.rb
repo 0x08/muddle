@@ -5,11 +5,12 @@ require_relative "account"
 require_relative "administration"
 require_relative "character/player"
 require_relative "password"
+require_relative "persona"
 
-# Everything around the game: accounts, logging in and choosing a character.
-# Once somebody plays, their commands go to the engine.
+# Everything around the game: accounts, logging in and choosing a character and
+# a world. Once somebody plays, their commands go to the engine of that world.
 #
-# Like the engine, it knows nothing about networking and must be called from
+# Like the engines, it knows nothing about networking and must be called from
 # one place, one call at a time. A "client" is any object with deliver(event),
 # close and closed?.
 class Lobby
@@ -34,8 +35,12 @@ class Lobby
   # the work failed. The server replaces this to do the work in the background.
   attr_writer :background
 
-  def initialize(engine, passwords: Password, clock: Time, max_accounts: 1000, logger: Logger.new($stdout))
-    @engine = engine
+  # Takes the engine of every world.
+  def initialize(engines, passwords: Password, clock: Time, max_accounts: 1000, logger: Logger.new($stdout))
+    @worlds = Array(engines).to_h { |engine| [engine.id, engine] }
+    @absent_worlds = {} # id => what was saved of worlds that aren't running now
+    @bugs = []
+    @worlds.each_value { |world| world.bugs = @bugs }
     @passwords = passwords
     @clock = clock
     @max_accounts = max_accounts
@@ -69,7 +74,7 @@ class Lobby
 
   # Lets time pass; called regularly by the game loop.
   def tick(now)
-    @engine.tick(now)
+    @worlds.each_value { |world| tick_world(world, now) }
     passed = now - (@last_tick || now)
     @last_tick = now
     @accounts.each_value do |account|
@@ -105,20 +110,26 @@ class Lobby
 
   # Everything that must survive a restart, as plain hashes and strings.
   def state
-    world = @engine.state
-    accounts = @accounts.values.to_h do |account|
-      account.characters.each do |character|
-        character.inventory.each { |item| world["items"][item.key] = @engine.item_state(item, "character" => character.id) }
-      end
-      [account.name, account_state(account)]
+    worlds = @worlds.transform_values(&:state)
+    characters.flat_map { |c| c.players.values }.each do |player|
+      items = worlds[player.world.id]["items"]
+      player.inventory.each { |item| items[item.key] = player.world.item_state(item, "character" => player.id) }
     end
-    { "accounts" => accounts }.merge(world)
+    accounts = @accounts.values.to_h { |account| [account.name, account_state(account)] }
+    { "accounts" => accounts, "worlds" => worlds.merge(@absent_worlds), "bugs" => @bugs.map(&:dup) }
   end
 
   def restore(state, now)
-    (state["accounts"] || {}).each { |name, saved| restore_account(name, saved, now) }
-    @engine.restore(state, characters.to_h { |c| [c.id, c] })
-    @logger.info("restored the world with #{@accounts.length} account(s)")
+    state = upgrade(state) unless state.key?("worlds")
+    saved, @absent_worlds = state["worlds"].partition { |id, _| @worlds.key?(id) }.map(&:to_h)
+    if saved.empty? && @absent_worlds.any?
+      raise "The saved worlds (#{@absent_worlds.keys.join(", ")}) aren't among these: #{@worlds.keys.join(", ")}"
+    end
+    @absent_worlds.each_key { |id| @logger.warn("world #{id} isn't here; what was saved of it is kept") }
+    (state["accounts"] || {}).each { |name, account| restore_account(name, account, now) }
+    @bugs.replace(state["bugs"] || [])
+    saved.each { |id, world| @worlds[id].restore(world, characters.filter_map { |c| c.players[id] }.to_h { |p| [p.id, p] }) }
+    @logger.info("restored #{saved.size} world(s) with #{@accounts.length} account(s)")
   end
 
   private
@@ -199,9 +210,9 @@ class Lobby
     session = digest(token)
     account = @accounts.each_value.find { |a| a.session == session }
     return refuse(client, "unknown_session", "Please log in again.") if account.nil?
-    character = account.playing
+    player = account.playing
     attach(account, client, now, token)
-    character ? play(account, character) : show_menu(account)
+    player ? play(account, player) : show_menu(account)
   end
 
   # Handles a password without keeping the game waiting.
@@ -273,14 +284,14 @@ class Lobby
   def detach(account, now)
     if in_game?(account)
       touch(account)
-      @engine.disconnect(account.playing, now)
+      account.playing.world.disconnect(account.playing, now)
     end
     account.client = nil
     account.disconnected_at = now
     @logger.info("account #{account.name} disconnected")
   end
 
-  # The menu, in which people choose a character
+  # The menu, in which people choose a character and a world
 
   def receive_in_menu(account, message, now)
     case message["type"]
@@ -288,7 +299,7 @@ class Lobby
     when "rename" then rename_character(account, message["name"], message["to"])
     when "play"
       character = account.find_character(message["name"])
-      play(account, character) if character
+      enter_world(account, character, message["world"]) if character
     when "password" then change_password(account, message["current"], message["new"], now)
     when "logout" then log_out(account)
     end
@@ -297,7 +308,11 @@ class Lobby
   def show_menu(account)
     account.client.deliver(
       type: "menu",
-      characters: account.characters.map { |c| { name: c.name, location: c.location.name } },
+      worlds: @worlds.each_value.map { |w| { id: w.id, name: w.name, summary: w.summary, online: w.online } },
+      characters: account.characters.map do |c|
+        been = c.players.reject { |_, player| player.newcomer }
+        { name: c.name, last: c.last_world, places: been.transform_values { |player| player.location.name } }
+      end,
       full: account.characters.size >= MAX_CHARACTERS,
     )
   end
@@ -308,9 +323,7 @@ class Lobby
       return refuse(account.client, "too_many_characters", "You can't have more than #{MAX_CHARACTERS} characters.")
     end
     return unless character_name_allowed?(account.client, name)
-    character = Player.new(SecureRandom.hex(8), name, @engine.start_location)
-    character.newcomer = true
-    account.characters << character
+    account.characters << Persona.new(SecureRandom.hex(8), name)
     @accounts_changed = true
     @logger.info("account #{account.name} created character #{name}")
     show_menu(account)
@@ -321,7 +334,7 @@ class Lobby
     new_name = clean(new_name)
     return unless character_name_allowed?(account.client, new_name, except: character)
     character.name = new_name
-    @engine.renamed(character, name)
+    character.players.each_value { |player| player.world.renamed(player, name) }
     @accounts_changed = true
     @logger.info("account #{account.name} renamed character #{name} to #{new_name}")
     show_menu(account)
@@ -331,7 +344,7 @@ class Lobby
     if !name.match?(NAME_PATTERN)
       refuse(client, "invalid_name", "A character name needs #{NAME_RULES}.")
       false
-    elsif @engine.npc_named?(name) || (characters - [except]).any? { |c| fold(c.name) == fold(name) }
+    elsif @worlds.each_value.any? { |world| world.npc_named?(name) } || (characters - [except]).any? { |c| fold(c.name) == fold(name) }
       refuse(client, "name_taken", "There already is someone called #{name}.")
       false
     else
@@ -339,23 +352,54 @@ class Lobby
     end
   end
 
-  def play(account, character)
-    if @engine.full? && !@engine.present?(character) && !@engine.present?(account.playing)
+  # Without the id of a world, it's the one where the character was before.
+  def enter_world(account, character, id)
+    world = id.nil? ? @worlds[character.last_world] || @worlds.values.first : @worlds[id]
+    if world.nil?
+      refuse(account.client, "unknown_world", "That world isn't here any more.")
+      return show_menu(account)
+    end
+    play(account, character.players[world.id] || arrive(character, world))
+  end
+
+  # A character's first time in a world.
+  def arrive(character, world)
+    player = Player.new(character.id, character.name, world.start_location)
+    player.world = world
+    player.newcomer = true
+    character.players[world.id] = player
+  end
+
+  def play(account, player)
+    world = player.world
+    makes_room = account.playing&.world.equal?(world) && world.present?(account.playing)
+    if world.full? && !world.present?(player) && !makes_room
       refuse(account.client, "full", "The world is full. Try again later.")
       return show_menu(account)
     end
-    if account.playing && account.playing != character
-      @engine.leave(account.playing)
-    end
-    account.playing = character
-    account.client.deliver(type: "playing", name: character.name)
+    leave_world(account) unless account.playing.equal?(player)
+    account.playing = player
+    account.characters.find { |c| c.id == player.id }.last_world = world.id
+    account.client.deliver(type: "playing", name: player.name, world: world.id)
     touch(account)
-    @engine.enter(character, account.client)
+    world.enter(player, account.client)
+  end
+
+  def leave_world(account)
+    account.playing.world.leave(account.playing) if account.playing
+  end
+
+  # A mistake in one world shouldn't stop the others.
+  def tick_world(world, now)
+    world.tick(now)
+  rescue => e
+    @logger.error("world #{world.id} failed: #{e.full_message(highlight: false)}")
   end
 
   def command(account, text)
-    @engine.command(account.playing, text)
-    return if @engine.present?(account.playing)
+    world = account.playing.world
+    world.command(account.playing, text)
+    return if world.present?(account.playing)
     # They quit.
     touch(account)
     account.playing = nil
@@ -363,7 +407,7 @@ class Lobby
   end
 
   def log_out(account)
-    @engine.leave(account.playing) if account.playing
+    leave_world(account)
     client = account.client
     @clients.delete(client)
     account.playing = account.client = account.session = nil
@@ -385,16 +429,21 @@ class Lobby
     {
       "password" => account.password_hash,
       "session" => account.session,
-      "playing" => account.playing&.id,
+      "playing" => (account.playing && { "character" => account.playing.id, "world" => account.playing.world.id }),
       "created" => account.created,
       "last_played" => account.last_played,
       "blocked" => account.blocked,
       "characters" => account.characters.to_h do |c|
-        [c.id, { "name" => c.name, "location" => c.location.id, "hitpoints" => c.hitpoints, "newcomer" => c.newcomer,
-                 "title" => c.title, "notes" => c.notes.dup, "done" => c.done.dup, "played" => c.played.round,
-                 "present" => @engine.present?(c) }]
+        [c.id, { "name" => c.name, "last_world" => c.last_world,
+                 "worlds" => c.players.transform_values { |player| player_state(player) }.merge(c.absent) }]
       end,
     }
+  end
+
+  def player_state(player)
+    { "location" => player.location.id, "hitpoints" => player.hitpoints, "newcomer" => player.newcomer,
+      "title" => player.title, "notes" => player.notes.dup, "done" => player.done.dup, "played" => player.played.round,
+      "present" => player.world.present?(player) }
   end
 
   def restore_account(name, saved, now)
@@ -405,18 +454,51 @@ class Lobby
     account.blocked = saved["blocked"] || false
     account.disconnected_at = now # they get the usual time to reconnect
     (saved["characters"] || {}).each do |id, c|
-      character = Player.new(id, c["name"], @engine.find_location(c["location"]) || @engine.start_location)
-      character.hitpoints = (c["hitpoints"] || character.max_hitpoints).clamp(1, character.max_hitpoints)
-      character.newcomer = c["newcomer"] || false
-      character.title = c["title"]
-      character.played = c["played"] || 0
-      character.notes.concat(c["notes"] || [])
-      character.done.concat(c["done"] || [])
+      character = Persona.new(id, c["name"])
+      character.last_world = c["last_world"]
+      (c["worlds"] || {}).each do |world_id, player|
+        if (world = @worlds[world_id])
+          character.players[world_id] = restore_player(character, world, player, now)
+        else
+          character.absent[world_id] = player
+        end
+      end
       account.characters << character
-      account.playing = character if id == saved["playing"]
-      @engine.put_back(character, now) if c["present"]
+    end
+    if (playing = saved["playing"])
+      account.playing = account.characters.find { |c| c.id == playing["character"] }&.players&.[](playing["world"])
     end
     @accounts[fold(name)] = account
+  end
+
+  def restore_player(character, world, saved, now)
+    player = Player.new(character.id, character.name, world.find_location(saved["location"]) || world.start_location)
+    player.world = world
+    player.hitpoints = (saved["hitpoints"] || player.max_hitpoints).clamp(1, player.max_hitpoints)
+    player.newcomer = saved["newcomer"] || false
+    player.title = saved["title"]
+    player.played = saved["played"] || 0
+    player.notes.concat(saved["notes"] || [])
+    player.done.concat(saved["done"] || [])
+    world.put_back(player, now) if saved["present"]
+    player
+  end
+
+  # From before several worlds were possible, when a character was in the only
+  # one there was: the one that has its NPCs.
+  def upgrade(state)
+    npcs = state["npcs"] || {}
+    world = @worlds.each_value.find { |w| w.knows_any?(npcs) } || @worlds.values.first
+    accounts = (state["accounts"] || {}).transform_values do |account|
+      characters = (account["characters"] || {}).transform_values do |c|
+        { "name" => c["name"], "last_world" => world.id, "worlds" => { world.id => c.except("name") } }
+      end
+      playing = account["playing"] && { "character" => account["playing"], "world" => world.id }
+      account.merge("characters" => characters, "playing" => playing)
+    end
+    bugs = (state["bugs"] || []).map { |bug| { "world" => world.id }.merge(bug) }
+    @logger.info("moving what was saved to world #{world.id}")
+    { "accounts" => accounts, "worlds" => { world.id => state.slice("npcs", "items") }, "bugs" => bugs }
   end
 
   # Helpers

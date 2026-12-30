@@ -95,6 +95,11 @@ body {
 #characters li { max-width: 60ch; padding: .75rem 0; border-bottom: 1px solid #333a3e; }
 #characters .row { align-items: center; margin: 0; max-width: none; }
 #characters .who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#characters .world { margin-top: .5rem; padding-left: 2ch; }
+#worlds { max-width: 60ch; margin: 0 0 1.5rem; }
+#worlds dt { color: var(--accent); }
+#worlds dd { margin: 0 0 .5rem; }
+#worlds .online { color: var(--dim); }
 #characters .where { display: block; color: var(--dim); }
 
 #game { flex: 1; display: flex; flex-direction: column; min-height: 0; }

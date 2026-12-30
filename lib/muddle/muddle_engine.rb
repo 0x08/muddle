@@ -49,7 +49,7 @@ class MuddleEngine
     story: read how it all began
     who: see who is playing
     bug <text>: tell the people behind this game what went wrong, or could be better
-    quit (switch): go back to your characters, to play another one or log out; you keep what you carry
+    quit (switch): go back to your characters, to play another one, go to another world or log out; you keep what you carry
   TEXT
 
   ALIASES = {
@@ -67,7 +67,7 @@ class MuddleEngine
     @logger = logger
     @random = random
     @clock = clock
-    @bugs = []
+    @bugs = [] # the lobby lets all worlds share a list
     @homes = configuration.locations.each_value.flat_map do |location|
       location.items.select(&:respawn).map { |item| Home.new(item.clone, location) }
     end
@@ -75,12 +75,14 @@ class MuddleEngine
   end
 
   # What players reported with the command "bug", as hashes that can be saved.
-  attr_reader :bugs
+  attr_accessor :bugs
 
-  # Returns the closed one, or nil if there is none with that number.
-  def close_bug(number)
-    index = @bugs.index { |bug| bug["number"] == number }
-    @bugs.delete_at(index) if index
+  def id = @configuration.id
+  def name = @configuration.name
+  def summary = @configuration.summary
+
+  def online
+    @players.each_value.count(&:client)
   end
 
   # For players who never come back: others can use their unique items again.
@@ -98,7 +100,7 @@ class MuddleEngine
     unless present?(player)
       @players[player.id] = player
       @logger.info("player #{player} entered")
-      tell("Welcome, #{player}. Type help to see what you can do.", player, style: "system")
+      tell("Welcome#{" to #{name}" if name != id}, #{player}. Type help to see what you can do.", player, style: "system")
       announce("#{player} appears.", player.location, except: player)
     end
     if player.newcomer
@@ -190,8 +192,7 @@ class MuddleEngine
     items = @configuration.locations.each_value.flat_map do |location|
       location.items.map { |item| [item.key, item_state(item, "location" => location.id)] }
     end
-    { "npcs" => @configuration.npcs.transform_values { |npc| npc.location&.id }.compact, "items" => items.to_h,
-      "bugs" => @bugs.map(&:dup) }
+    { "npcs" => @configuration.npcs.transform_values { |npc| npc.location&.id }.compact, "items" => items.to_h }
   end
 
   def item_state(item, place)
@@ -209,7 +210,11 @@ class MuddleEngine
       npc.location = location if npc && location && npc.goes_to?(location)
     end
     restore_items(state["items"] || {}, characters)
-    @bugs = state["bugs"] || []
+  end
+
+  # Whether any of these NPCs, by id, live in this world.
+  def knows_any?(npcs)
+    npcs.keys.any? { |id| @configuration.npcs.key?(id) }
   end
 
   # Puts back a player who was in the world when it was saved.
@@ -228,7 +233,7 @@ class MuddleEngine
 
   # In another world, most of what players carry doesn't exist.
   def check_same_world(npcs)
-    return if npcs.empty? || npcs.keys.any? { |id| @configuration.npcs.key?(id) }
+    return if npcs.empty? || knows_any?(npcs)
     raise "The saved world belongs to another world file: this one has none of its NPCs (#{npcs.keys.first(3).join(", ")}...)"
   end
 
@@ -398,7 +403,7 @@ class MuddleEngine
       return tell("That's a lot of reports. Try again later.", player)
     end
     number = (@bugs.map { |b| b["number"] }.max || 0) + 1
-    @bugs << { "number" => number, "time" => now, "player" => player.id, "character" => player.name,
+    @bugs << { "number" => number, "time" => now, "player" => player.id, "character" => player.name, "world" => id,
                "location" => player.location.id, "text" => text }
     @logger.info("bug #{number} reported by #{player}")
     tell("Thank you! Your report has been saved.", player, style: "system")

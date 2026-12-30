@@ -49,11 +49,11 @@ care of the certificate. The game itself no longer has a port of its own then.
 
 | Variable             | Default                   |                              |
 |----------------------|---------------------------|------------------------------|
-| `MUDDLE_CONFIG`      | `/etc/muddle/muddle.yaml` | the world to play            |
+| `MUDDLE_CONFIG`      | `/etc/muddle/muddle.yaml` | the world to play, or a directory with several |
 | `MUDDLE_STATE`       | none (image: `/data/state.yaml`) | where to save the world |
 | `MUDDLE_HOST`        | `0.0.0.0`                 | address to listen on         |
 | `PORT`               | `8080`                    | port to listen on            |
-| `MUDDLE_MAX_PLAYERS` | `100`                     | players in the world at once |
+| `MUDDLE_MAX_PLAYERS` | `100`                     | players in each world at once |
 | `MUDDLE_MAX_ACCOUNTS` | `1000`                   | `0` stops new accounts, existing ones keep working |
 | `MUDDLE_BEHIND_PROXY` | `false`                  | `true` if people can only connect through a proxy that sets `X-Forwarded-For` |
 
@@ -63,6 +63,14 @@ A world is a YAML file with `locations`, `items` and `npcs`. Start with a copy o
 `config/example.yaml`, which has a bit of everything. Everyone is free to make
 their own; no programming needed. If there's a mistake in it, the game doesn't
 start and tells you what's wrong.
+
+    id: garden
+    name: "The old garden"
+    summary: "A short walk for beginners."
+
+`name` and `summary` are what players see. Their progress is saved under the
+`id`, so don't change that once people play. By default it's the name of the
+file, or of its directory if the file is called `world.yaml`.
 
 New players appear in the location named by the optional
 `start` key, or else in the first one.
@@ -187,6 +195,22 @@ An item with `respawn: 300` reappears in its place 300 seconds after somebody
 takes it. Taken ones that are left lying around disappear after the same time.
 Without `respawn` an item is unique: whoever has it, keeps it.
 
+## Several worlds
+
+If `MUDDLE_CONFIG` (or `MUDDLE_WORLD` with Docker Compose) is a directory, all
+worlds in it are played at the same time:
+
+- `<any name>/world.yaml` for every world, or
+- if there are none of those, all files `*.yaml` in the directory itself.
+
+People choose a world when they start to play, and can go to another one with
+`quit` or `switch`. A character has the same name everywhere, but starts anew in
+each world: what it carries, its journal and its title stay behind until it
+comes back. Players in different worlds don't see each other.
+
+If there's a mistake in one of several worlds, that one is left out and the log
+says why. What was saved of it is kept until it's back.
+
 ## Accounts
 
 People create an account the first time they connect. An account has up to 5
@@ -229,12 +253,17 @@ Passwords are stored as salted scrypt hashes and sessions as digests, so
 neither can be read from the file. Still keep it private: weak passwords can be
 guessed from their hash.
 
-Each saved world belongs to one world file: the game refuses to start with
-another one, because everybody would lose their belongings.
+Everything about a world is saved under its `id`. The game refuses to start if
+it knows none of the saved worlds, or if a world with the same `id` has become
+an entirely different one, because everybody would lose their belongings.
+
+A file from before several worlds were possible is converted at the start, after
+a backup. Older versions of the game can't read the new file: to go back to one,
+also go back to that backup.
 
 You can change the world file between restarts: new things appear, removed
 things disappear, and the rest stays where it was. To reset the
-world but keep the accounts, stop the server and remove `npcs` and `items` from
+world but keep the accounts, stop the server and remove it from `worlds` in
 the state file.
 
 ### Backups
@@ -265,11 +294,10 @@ Traefik. The domain name must point to the server, with ports 80 and 443 open.
        kubectl -n cert-manager rollout status deploy/cert-manager-webhook
        kubectl apply -f k8s/cluster
 
-2. Load your world into the cluster. The game looks for the one that
-   `MUDDLE_CONFIG` in `k8s/deployment.yaml` names.
+2. Load your worlds into the cluster, with a `--from-file` for each of them.
 
        kubectl create namespace muddle
-       kubectl -n muddle create configmap worlds --from-file=meridian.yaml=my-world.yaml
+       kubectl -n muddle create configmap worlds --from-file=my-world.yaml
 
 3. Put your own domain name in `k8s/ingress.yaml` (twice), and then:
 

@@ -27,7 +27,7 @@ spec:
           imagePullPolicy: Always
           env:
             - { name: MUDDLE_BEHIND_PROXY, value: "true" }
-            - { name: MUDDLE_CONFIG, value: /etc/muddle/worlds/meridian.yaml }
+            - { name: MUDDLE_CONFIG, value: /etc/muddle/worlds }
           ports:
             - { name: http, containerPort: 8080 }
           readinessProbe:

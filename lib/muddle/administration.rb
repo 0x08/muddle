@@ -34,18 +34,24 @@ module Administration
           "never played"
         end
       seen += ", created #{format_time(account.created)}" if account.created
-      characters = account.characters.map { |character| "\n    #{describe(character, account)}" }
+      characters = account.characters.flat_map { |character| describe(character, account).map { |line| "\n    #{line}" } }
       characters = ["\n    no characters"] if characters.empty?
       "#{account.name}#{" [blocked]" if account.blocked} (#{seen})#{characters.join}"
     end.join("\n")
   end
 
-  # How far somebody got with a character.
+  # How far somebody got with a character, for every world it has been to.
   def describe(character, account)
+    players = character.players.values.reject(&:newcomer)
+    return ["#{character.name}: never entered #{@worlds.size > 1 ? "a" : "the"} world"] if players.empty?
+    players.map { |player| describe_progress(player, account) }
+  end
+
+  def describe_progress(character, account)
     name = [character.name, character.title].compact.join(", ")
-    return "#{name}: never entered the world" if character.newcomer
-    found, total = @engine.journal_progress(character)
+    found, total = character.world.journal_progress(character)
     facts = ["in #{character.location.name}"]
+    facts.unshift(character.world.name) if @worlds.size > 1
     facts << "journal #{found} of #{total}" if total > 0
     # Time played wasn't kept from the start.
     if account.created
@@ -57,17 +63,19 @@ module Administration
   end
 
   def list_bugs
-    return "Nobody has reported any bugs." if @engine.bugs.empty?
-    @engine.bugs.map do |bug|
+    return "Nobody has reported any bugs." if @bugs.empty?
+    @bugs.map do |bug|
       account = @accounts.each_value.find { |a| a.characters.any? { |c| c.id == bug["player"] } }
       from = account ? "#{bug["character"]}, account #{account.name}" : "#{bug["character"]}, account deleted"
-      "##{bug["number"]} #{format_time(bug["time"])}, in #{bug["location"]} (#{from})\n    #{bug["text"]}"
+      "##{bug["number"]} #{format_time(bug["time"])}, in #{"#{bug["world"]}/" if @worlds.size > 1}#{bug["location"]} (#{from})\n    #{bug["text"]}"
     end.join("\n")
   end
 
   def close_bug(number)
-    bug = @engine.close_bug(number.to_s.delete_prefix("#").to_i)
+    number = number.to_s.delete_prefix("#").to_i
+    bug = @bugs.find { |b| b["number"] == number }
     return { error: "There is no bug with that number." } if bug.nil?
+    @bugs.delete(bug)
     @accounts_changed = true
     { text: "Closed ##{bug["number"]}: #{bug["text"]}" }
   end
@@ -112,7 +120,7 @@ module Administration
 
   def delete(account)
     throw_out(account, "Your account was deleted.")
-    account.characters.each { |character| @engine.forget(character) }
+    account.characters.each { |c| c.players.each_value { |player| player.world.forget(player) } }
     @accounts.delete(fold(account.name))
     @logger.info("account #{account.name} deleted")
     names = account.characters.map(&:name)
@@ -123,7 +131,7 @@ module Administration
   def throw_out(account, text)
     client = account.client
     touch(account) if in_game?(account)
-    @engine.leave(account.playing) if account.playing
+    leave_world(account)
     account.playing = account.client = account.session = nil
     @accounts_changed = true
     return if client.nil?
