@@ -1,7 +1,7 @@
 # For locations and characters that look different to players who have done
 # something, see Effect.
 module Reactive
-  # Key of what somebody did => description.
+  # Key of what somebody did or carries => description.
   attr_reader :description_after
 
   def description_for(player)
@@ -12,6 +12,6 @@ module Reactive
 
   # The last one that applies counts.
   def after(reactions, player)
-    reactions.select { |key, _| player.done.include?(key) }.values.last
+    reactions.select { |key, _| player.meets?(key) }.values.last
   end
 end

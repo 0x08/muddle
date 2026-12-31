@@ -39,6 +39,7 @@ class Configuration
     @item_loss_chance = 0.1
     @heal_seconds = 10
     @roam_seconds = 20.0..60.0
+    @check_ways_back = true
     @logger = logger
   end
 
@@ -85,6 +86,8 @@ class Configuration
     raise "hint must be text" unless @hint.nil? || @hint.is_a?(String)
     @heal_seconds = config.fetch("heal_seconds", @heal_seconds)
     raise "heal_seconds must be a number above 0" unless seconds?(@heal_seconds)
+    @check_ways_back = config.fetch("check_ways_back", @check_ways_back)
+    raise "check_ways_back must be true or false" unless [true, false].include?(@check_ways_back)
     parse_roam_seconds(config["roam_seconds"]) if config.key?("roam_seconds")
   end
 
@@ -115,33 +118,79 @@ class Configuration
     end
   end
 
-  # Exits are locked by { direction or location => item }.
+  # Exits that change after something: { key => { direction => location or nil } }.
+  def parse_exits_after(id, after)
+    unless after.is_a?(Hash) && after.values.all?(Hash)
+      raise "to_after of location #{id} must have directions for everything"
+    end
+    after.transform_values { |to| parse_exits(id, to) }
+  end
+
+  # Exits are locked by { direction or location => item, or a list of items of
+  # which one is enough }.
   def lock_exits(id, exits, locked)
-    locked.each do |where, item|
+    locked.each do |where, keys|
       direction = Location.direction(where.to_s)
       ways = exits.select { |e| e.destination == where || (direction && e.direction == direction) }
       raise "location #{id} has no exit #{where} to lock" if ways.empty?
-      raise UnknownItemError.new("unknown item #{item} opens #{where} of location #{id}") unless @items.key?(item)
-      ways.each { |way| way.key = item }
+      keys = Array(keys)
+      raise "exit #{where} of location #{id} needs something that opens it" if keys.empty?
+      keys.each do |item|
+        raise UnknownItemError.new("unknown item #{item} opens #{where} of location #{id}") unless @items.key?(item)
+      end
+      ways.each { |way| way.keys = keys }
     end
   end
 
   # What giving or using items does, see Effect.
   def parse_effects(key, effects, text, takes:)
-    effects.to_h do |item, effect|
+    effects.each_key do |item|
       raise UnknownItemError.new("unknown item #{item} in #{key}") unless @items.key?(item)
-      raise "#{key} needs #{text} for item #{item}" unless effect.is_a?(Hash) && effect[text].is_a?(String)
+    end
+    parse_named_effects(key, effects, text, takes: takes)
+  end
+
+  # The same for things that don't need an item. Those are known by a name.
+  def parse_named_effects(key, effects, text, takes: false, silent: false)
+    raise "#{key} must have settings for everything that can be done" unless effects.is_a?(Hash)
+    effects.to_h do |item, effect|
+      unless effect.is_a?(Hash) && (effect[text].is_a?(String) || (silent && effect[text].nil?))
+        raise "#{key} needs #{text} for #{item}"
+      end
       gives = effect.fetch("gives", []).map do |gift|
         @items[gift] or raise UnknownItemError.new("unknown item #{gift} given by #{key}")
       end
       phrases = effect.fetch("phrases", [])
       unless phrases.is_a?(Array) && phrases.all? { |phrase| phrase.is_a?(String) && !phrase.strip.empty? }
-        raise "phrases of item #{item} in #{key} must be a list of texts"
+        raise "phrases of #{item} in #{key} must be a list of texts"
       end
       add_note("#{key}/#{item}", effect)
       [item, Effect.new(text: effect[text], gives: gives, takes: effect.fetch("takes", takes), once: effect["once"],
-                        title: effect["title"], phrases: phrases.map { |phrase| Effect.plain(phrase) }, announces: effect["announces"])]
+                        title: effect["title"], phrases: phrases.map { |phrase| Effect.plain(phrase) }, announces: effect["announces"],
+                        **parse_consequences("#{key}/#{item}", effect), **parse_conditions("#{key}/#{item}", effect))]
     end
+  end
+
+  # Whether the location in "to" exists can only be checked later.
+  def parse_consequences(key, effect)
+    amounts = %w[heals damage].to_h do |name|
+      [name.to_sym, effect[name] && whole_number(effect[name], 1, "#{name} of #{key}")]
+    end
+    { to: effect["to"], **amounts }
+  end
+
+  def parse_conditions(key, effect)
+    otherwise = effect["otherwise"]
+    raise "otherwise of #{key} must be text" unless otherwise.nil? || otherwise.is_a?(String)
+    { needs: list(effect, "if", key), unless: list(effect, "unless", key), from: effect["from"] && list(effect, "from", key),
+      score: effect["score"] && whole_number(effect["score"], 1, "score of #{key}"), otherwise: otherwise }
+  end
+
+  # One text, or a list of them.
+  def list(config, name, description)
+    values = Array(config.fetch(name, []))
+    raise "#{name} of #{description} must be a list" unless texts?(values)
+    values
   end
 
   def add_note(key, config)
@@ -170,13 +219,20 @@ class Configuration
 
   # Can only be done when everything has been parsed.
   def check_reactions
-    known = @locations.flat_map { |id, location| location.uses.keys.map { |item| "location/#{id}/#{item}" } }
-    known += @npcs.flat_map { |id, npc| npc.wants.keys.map { |item| "npc/#{id}/#{item}" } }
-    reactions = @locations.to_h { |id, location| ["location #{id}", location.description_after.keys] }
-    reactions.merge!(@npcs.to_h { |id, npc| ["npc #{id}", npc.says_after.keys + npc.description_after.keys] })
+    effects = @locations.values.flat_map(&:effects).to_h
+    @npcs.each { |id, npc| npc.wants.each { |item, effect| effects["npc/#{id}/#{item}"] = effect } }
+    known = effects.keys + @items.keys.map { |id| "item/#{id}" }
+    known += @items.values.select { |item| item.value.positive? }.map { |item| "treasure/#{item.id}" }
+    reactions = @locations.to_h { |id, location| ["location #{id}", location.description_after.keys + location.exits_after.keys] }
+    reactions.merge!(@npcs.to_h { |id, npc| ["npc #{id}", npc.says_after.keys + npc.description_after.keys + npc.aggressive_unless] })
+    reactions.merge!(effects.transform_values { |effect| effect.needs + effect.unless })
     reactions.each do |name, keys|
       unknown = keys - known
       raise "#{name} reacts to unknown #{unknown.join(", ")}" if unknown.any?
+    end
+    effects.each do |name, effect|
+      unknown = [effect.to, *effect.from].compact.reject { |id| @locations.key?(id) }
+      raise UnknownLocationError.new("unknown location #{unknown.first} in #{name}") if unknown.any?
     end
   end
 
@@ -232,6 +288,7 @@ class Configuration
         raise "unknown item type #{item["type"]}"
       end
       add_note("item/#{id}", item)
+      i.value = whole_number(item.fetch("value", 0), 0, "value of item #{id}")
       i.respawn = item["respawn"]
       unless i.respawn.nil? || seconds?(i.respawn)
         raise "respawn of item #{id} must be a number of seconds"
@@ -254,11 +311,17 @@ class Configuration
       else
         to = []
       end
-      lock_exits(id, to, location.fetch("locked", {}))
+      after = parse_exits_after(id, location.fetch("to_after", {}))
+      lock_exits(id, to + after.values.flatten.select(&:destination), location.fetch("locked", {}))
       add_note("location/#{id}", location)
       safe = flag(location, "safe", "location #{id}")
       dark = flag(location, "dark", "location #{id}")
       uses = parse_effects("location/#{id}", location.fetch("uses", {}), "text", takes: false)
+      actions = parse_named_effects("location/#{id}", location.fetch("actions", {}), "text")
+      actions.each { |action, effect| effect.phrases << Effect.plain(action) if effect.phrases.empty? }
+      enter = parse_named_effects("location/#{id}", location.fetch("enter", {}), "text", silent: true)
+      names = uses.keys + actions.keys + enter.keys
+      raise "#{names.tally.max_by(&:last).first} of location #{id} means different things" if names.uniq.size < names.size
       items = []
       if location.key?("items")
         target_items = location["items"]
@@ -273,19 +336,20 @@ class Configuration
           end
         end
       end
-      l = Location.new(id, name, description, to, items, safe: safe, dark: dark, uses: uses,
+      l = Location.new(id, name, description, to, items, safe: safe, dark: dark, uses: uses, actions: actions, enter: enter, exits_after: after,
+                                                         treasury: flag(location, "treasury", "location #{id}"),
                                                          description_after: parse_descriptions("location #{id}", location))
       @logger.info("configured location: #{l}")
       @locations[id] = l
     end
     @locations.each do |_, location|
-      location.destinations.each do |destination|
+      (location.exits + location.exits_after.values.flatten).filter_map(&:destination).each do |destination|
         unless @locations.key?(destination)
           raise UnknownLocationError.new("unknown destination #{destination}")
         end
       end
     end
-    @locations.each_value { |location| check_way_back(location) }
+    @locations.each_value { |location| check_way_back(location) } if @check_ways_back
     @logger.info("configured #{@locations.length} location(s)")
   end
 
@@ -324,7 +388,7 @@ class Configuration
       end
       n = NonPlayerCharacter.new(id, name, description, hitpoints, location, damage: damage, respawn: respawn, drops: drops, roams: roams, says: says, says_after: says_after, description_after: parse_descriptions("npc #{id}", npc),
                                                                              wants: parse_effects("npc/#{id}", npc.fetch("wants", {}), "says", takes: true),
-                                                                             aggressive: flag(npc, "aggressive", "npc #{id}"), follows: flag(npc, "follows", "npc #{id}"))
+                                                                             aggressive: flag(npc, "aggressive", "npc #{id}"), aggressive_unless: list(npc, "aggressive_unless", "npc #{id}"), follows: flag(npc, "follows", "npc #{id}"))
       add_note("npc/#{id}", npc)
       @logger.info("configured npc: #{n}")
       @npcs[id] = n

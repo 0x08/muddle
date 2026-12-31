@@ -11,6 +11,8 @@ class Item
   attr_accessor :respawn
   # The id of the location where the configuration puts it, if any.
   attr_accessor :home
+  # What this treasure adds to the score; 0 if it isn't one.
+  attr_accessor :value
   # When this one disappears; managed by the engine.
   attr_accessor :expires_at
 
@@ -18,6 +20,7 @@ class Item
     @id = id
     @name = name
     @description = description
+    @value = 0
   end
 
   # What it does, for people who take a closer look.

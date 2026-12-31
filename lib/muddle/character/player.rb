@@ -41,6 +41,13 @@ class Player < Character
     title ? "This is #{name}, #{title}." : "#{name} is a fellow adventurer."
   end
 
+  # Whether this player has done something, by its key, or carries an item, by
+  # "item/<id>".
+  def meets?(key)
+    return @done.include?(key) unless key.start_with?("item/")
+    @inventory.any? { |item| "item/#{item.id}" == key }
+  end
+
   # Players use the best weapon and armor they carry.
   def weapon
     @inventory.grep(Weapon).max_by(&:damage)

@@ -12,6 +12,8 @@ class NonPlayerCharacter < Character
   # What it says instead to people who have done something: key of what they
   # did => lines. The last one that applies counts.
   attr_reader :says_after
+  # Keys of what makes this character leave a player alone, see Player#meets?
+  attr_reader :aggressive_unless
   # What happens when somebody gives it an item: item id => Effect.
   attr_reader :wants
   # When this character next wanders off, or returns after a defeat; managed by
@@ -23,7 +25,7 @@ class NonPlayerCharacter < Character
 
   # A defeated character returns to its home after respawn seconds. It roams
   # everywhere (true), nowhere (false) or in a list of locations, by id.
-  def initialize(id, name, description, hitpoints, location, damage: 0, respawn: 120, drops: {}, roams: true, says: [], says_after: {}, description_after: {}, wants: {}, aggressive: false, follows: false)
+  def initialize(id, name, description, hitpoints, location, damage: 0, respawn: 120, drops: {}, roams: true, says: [], says_after: {}, description_after: {}, wants: {}, aggressive: false, aggressive_unless: [], follows: false)
     super(name, location, hitpoints)
     @id = id
     @description = description
@@ -37,6 +39,7 @@ class NonPlayerCharacter < Character
     @description_after = description_after
     @wants = wants
     @aggressive = aggressive
+    @aggressive_unless = aggressive_unless
     @follows = follows
   end
 
@@ -47,6 +50,10 @@ class NonPlayerCharacter < Character
   # Aggressive characters attack players on sight.
   def aggressive?
     @aggressive
+  end
+
+  def leaves_alone?(player)
+    @aggressive_unless.any? { |key| player.meets?(key) }
   end
 
   # Whether this character goes after players who run away from a fight.

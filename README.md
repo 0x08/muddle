@@ -151,7 +151,70 @@ can look different to them. The last one that applies counts:
         description_after:
           location/clearing/matches: "The shutters are open."
 
-`description_after` works for NPCs too.
+`description_after` works for NPCs too. `item/<item>` stands for carrying something.
+
+### Doing things and going places
+
+`actions` are things people can do in a location without an item, and `enter` is
+what happens to those who come there. They have a name of your choice, and
+accept the same settings as `uses`:
+
+    locations:
+      pond:
+        actions:
+          swim:
+            phrases: ["swim", "dive"]  # the name itself by default
+            text: "The cold water does you good."
+            heals: 5
+        enter:
+          slip:
+            from: [garden]             # only for those who come from there
+            unless: item/boots         # and don't have these
+            text: "You slip and slide all the way down."
+            damage: 3
+            to: ditch
+
+For `enter`, `text` is optional. These work for `uses` and `wants` as well:
+
+- `heals` and `damage` change somebody's health. If there's none left, they wake
+  up in the start location, like after a fight.
+- `to` is where they end up. People don't see a location that they're sent away
+  from as soon as they enter it.
+- `if` and `unless` are conditions: something that people did, such as
+  `npc/gnome/mushroom` or `location/pond/swim`, or an item that they carry, such
+  as `item/boots`. Both can be lists; people must meet all of `if`, and none of
+  `unless`.
+- `score` is what their treasures must be worth, see below.
+- `otherwise` is the text for people who don't meet the conditions. In `enter`,
+  nothing happens to them.
+
+If the same phrase belongs to several things in a location, the first one of
+which people meet the conditions happens.
+
+### Exits
+
+    locations:
+      garden:
+        to: { e: shed, s: pond }
+        locked: { e: [shed_key, crowbar] }
+        to_after:
+          location/garden/dig: { d: tunnel }
+          item/boots: { s: null }
+
+`locked` exits need an item, or one of a list. With `to_after`, exits change for
+people who did or carry something: they get new ones, other ones in the same
+direction, or lose them (`null`). NPCs don't use locked or changed exits.
+
+The log has a warning for every exit that doesn't lead back the way it came. For
+a world full of those, set `check_ways_back: false` at the top level.
+
+### Treasure
+
+Items with a `value` are treasures, and `score` tells people what theirs are
+worth. Each counts once, as long as they carry it. In a location with
+`treasury: true`, they can `drop` treasures to keep their value forever.
+
+### Talking
 
 NPCs answer people who `talk` to them if they have a list of lines, `says`.
 Everyone hears those in order, starting at the first. The optional top-level
@@ -183,6 +246,8 @@ slowly after that.
   time or else 300 seconds.
 - NPCs that defeat a player recover at once, unless somebody else is still
   fighting them.
+- `aggressive_unless` makes an aggressive NPC leave some people alone, for example
+  `aggressive_unless: [item/uniform]`. It accepts the same as `unless` above.
 - `pvp: true` lets players attack each other.
 - Nobody can fight in a location with `safe: true`, which is a good idea for the
   start location.

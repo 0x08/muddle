@@ -5,11 +5,12 @@
 #    |
 #   garden --- [shed*]     (*) is dark, [ ] needs a key
 #    |
-#   clearing
+#   clearing - - hollow     - - only for those who lit the bonfire
 #
 # The quest: give the mushroom from the clearing to the gnome, who gives you the
 # key to the shed. Find the matches in there, with the lantern, and light the
-# bonfire in the clearing.
+# bonfire in the clearing. By its light, people can see the way to the hollow,
+# where there's treasure to bring to the gate.
 
 id: garden # never change this once people play: their progress is saved under it
 name: "The old garden"
@@ -24,6 +25,7 @@ locations:
     description: "The gate hangs on one hinge. A path leads south into an overgrown garden."
     to: { s: garden }
     safe: true # nobody can fight here
+    treasury: true # treasures that people drop here count for their score forever
     items: [lantern]
     note: "I want to see the bonfire burn again."
   garden:
@@ -44,6 +46,8 @@ locations:
     description_after:
       location/clearing/matches: "The bonfire roars in its circle of stones, and it's warm even at the edge of the trees."
     to: { n: garden }
+    to_after:
+      location/clearing/matches: { e: hollow }
     items: [mushroom]
     uses:
       matches:
@@ -55,6 +59,22 @@ locations:
         title: "who lit the bonfire"
         announces: "A glow rises above the trees. {player} has lit the bonfire!"
         note: "I lit the bonfire."
+  hollow:
+    name: "Hollow"
+    description: "Old roots hang over a pit full of leaves. Something in the leaves glitters. You could dig here."
+    to: { w: clearing }
+    items: [spoon]
+    enter: # happens to everyone who comes here
+      stumble:
+        once: true
+        text: "You don't see the root before it's too late."
+        damage: 2
+    actions: # what people can do without an item
+      dig:
+        phrases: ["dig", "dig in leaves", "search leaves"]
+        once: true
+        text: "Under the leaves, your fingers find something round."
+        gives: [button]
 
 items:
   lantern:
@@ -92,6 +112,15 @@ items:
   shed_key:
     name: "Key to the shed"
     description: "It's covered in moss."
+  spoon:
+    name: "Silver spoon"
+    description: "Some magpie must be missing it."
+    value: 10
+    respawn: 60
+  button:
+    name: "Golden button"
+    description: "There's a tiny mushroom on it."
+    value: 5
   matches:
     name: "Box of matches"
     description: "There's one left."

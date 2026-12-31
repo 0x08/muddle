@@ -262,7 +262,7 @@ class ConfigurationTest < Minitest::Test
     assert_equal %w[n e s], config.locations["garden"].exits.map(&:direction)
     config.locations.each_value do |location|
       location.exits.each do |way|
-        back = config.locations[way.destination].exits.map(&:destination)
+        back = config.locations[way.destination].destinations
         assert_includes back, location.id, "no way back from #{way.destination}"
       end
     end

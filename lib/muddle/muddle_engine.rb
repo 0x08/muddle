@@ -44,6 +44,7 @@ class MuddleEngine
     journal (j): read what you have found out
     attack <someone>: start a fight; walk away to end it
     health: see how you are doing
+    score: see what the treasures you have found are worth
     talk <someone>: hear what they have to say; most know more than one thing
     say <text> (or '...): talk to everyone here
     story: read how it all began
@@ -59,7 +60,7 @@ class MuddleEngine
     "search" => "look", "ask" => "talk", "speak" => "talk", "hi" => "hello", "hey" => "hello", "greet" => "hello",
   }.freeze
 
-  COMMANDS = %w[look go get drop inventory attack health talk hello give use eat journal story say who bug help quit].freeze
+  COMMANDS = %w[look go get drop inventory attack health talk hello give use eat journal score story say who bug help quit].freeze
 
   def initialize(configuration, max_players: 100, logger: Logger.new($stdout), random: Random.new, clock: Time)
     @configuration = configuration
@@ -332,6 +333,7 @@ class MuddleEngine
     return tell("Drop what?", player) if argument.empty?
     item = find(player.inventory, argument)
     return tell("You aren't carrying that.", player) if item.nil?
+    return if store_treasure(player, item)
     transfer(item, player.inventory, player.location.items)
     tell("You drop: #{item}.", player)
     announce("#{player} drops: #{item}.", player.location, except: player)
@@ -414,7 +416,7 @@ class MuddleEngine
   end
 
   def help(player, _argument)
-    tell(HELP, player, style: "help")
+    tell(treasures.any? ? HELP : HELP.lines.grep_v(/^score:/).join, player, style: "help")
   end
 
   def quit(player, _argument)
@@ -428,10 +430,10 @@ class MuddleEngine
     unless can_open?(player, way)
       return tell("The way to #{destination} is closed. You don't have what it takes to open it.", player)
     end
-    tell("You open the way with: #{@configuration.items[way.key]}.", player) if way.key
+    tell("You open the way with: #{key_for(player, way)}.", player) if way.keys
     player.came_from = player.location.id
     move(player, destination)
-    describe_location(player)
+    arrive(player)
   end
 
   def move(character, destination)
@@ -493,7 +495,7 @@ class MuddleEngine
       name: location.name,
       description: location.description_for(player),
       safe: location.safe?,
-      exits: describe_exits(player, location.exits),
+      exits: describe_exits(player, location.exits_for(player)),
       items: location.items.map(&:name),
       characters: (characters_in(location) - [player]).map(&:name),
     )
@@ -506,7 +508,7 @@ class MuddleEngine
 
   # Finds the way to go by id, direction or name.
   def find_exit(player, query)
-    exits = player.location.exits
+    exits = player.location.exits_for(player)
     direction = Location.direction(query)
     found = exits.find { |e| e.destination == query } || (direction && exits.find { |e| e.direction == direction })
     return found if found

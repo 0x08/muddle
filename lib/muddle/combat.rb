@@ -64,7 +64,7 @@ module Combat
   end
 
   def look_for_a_fight(npc, now)
-    prey = characters_in(npc.location).grep(Player).select { |p| reachable?(p) } if npc.location && !npc.location.safe?
+    prey = characters_in(npc.location).grep(Player).select { |p| reachable?(p) && !npc.leaves_alone?(p) } if npc.location && !npc.location.safe?
     return npc.attacks_at = nil if npc.target || prey.nil? || prey.empty?
     npc.attacks_at ||= now + NOTICE_SECONDS
     return if now < npc.attacks_at

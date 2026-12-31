@@ -22,5 +22,7 @@ class ExampleQuestTest < Minitest::Test
     assert_equal "garden", player.location.id # still locked
     ["s", "get mushroom", "n", "give mushroom to gnome", "e", "get matches", "w", "s", "light the bonfire"].each { |text| engine.command(player, text) }
     assert_equal "who lit the bonfire", player.title, player.client.texts.join("\n")
+    ["e", "get spoon", "dig", "w", "n", "n", "drop spoon", "drop button", "score"].each { |text| engine.command(player, text) }
+    assert_equal "Your treasures are worth 15 of 15.", player.client.texts.last
   end
 end

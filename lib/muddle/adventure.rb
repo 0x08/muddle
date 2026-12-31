@@ -18,7 +18,7 @@ module Adventure
 
   # All that people without a light can make out is where they came from.
   def describe_darkness(player)
-    back = player.location.exits.select { |way| way.destination == player.came_from }
+    back = player.location.exits_for(player).select { |way| way.destination == player.came_from }
     player.deliver(
       type: "room", name: "Darkness", dark: true, safe: player.location.safe?, items: [], characters: [],
       description: "It's pitch dark. You can't see your hand in front of your eyes, let alone what else is here.",
@@ -35,7 +35,25 @@ module Adventure
   end
 
   def can_open?(player, way)
-    way.key.nil? || player.inventory.any? { |item| item.id == way.key }
+    way.keys.nil? || !key_for(player, way).nil?
+  end
+
+  def key_for(player, way)
+    player.inventory.find { |item| way.keys.include?(item.id) }
+  end
+
+  # When a player has just come to a new location. Those who don't stay there
+  # don't get to see it either.
+  def arrive(player)
+    location = player.location
+    effects = location.enter.select do |name, effect|
+      (effect.from.nil? || effect.from.include?(player.came_from)) && applies?(effect, "location/#{location.id}/#{name}", player)
+    end
+    describe_location(player) if effects.each_value.none?(&:to)
+    effects.each do |name, effect|
+      perform(effect, "location/#{location.id}/#{name}", player, nil)
+      break unless player.location.equal?(location)
+    end
   end
 
   # Things to do with items
@@ -90,12 +108,15 @@ module Adventure
   # Whether the text is a phrase for something that can be done here.
   def use_phrase(player, text)
     phrase = Effect.plain(text)
-    id, effect = player.location.uses.find { |_, e| e.phrases.include?(phrase) }
-    return false if effect.nil?
+    location = player.location
+    found = location.uses.merge(location.actions).select { |_, e| e.phrases.include?(phrase) }
+    return false if found.empty?
     return true if too_dark?(player)
-    key = "location/#{player.location.id}/#{id}"
+    # The same words can do different things, depending on the player.
+    id, effect = found.find { |name, e| applies?(e, "location/#{location.id}/#{name}", player) } || found.first
+    key = "location/#{location.id}/#{id}"
     item = player.inventory.find { |i| i.id == id }
-    if item || (effect.once && player.done.include?(key))
+    if item || location.actions.key?(id) || (effect.once && player.done.include?(key))
       perform(effect, key, player, item)
     else
       tell("You don't have what you need for that.", player)
@@ -104,7 +125,7 @@ module Adventure
   end
 
   def opens_something?(player, item)
-    player.location.exits.any? { |way| way.key == item.id }
+    player.location.exits_for(player).any? { |way| way.keys&.include?(item.id) }
   end
 
   def eat(player, argument)
@@ -120,10 +141,14 @@ module Adventure
 
   def perform(effect, key, player, item, speaker: nil)
     return tell("You have already done that.", player) if effect.once && player.done.include?(key)
+    unless applies?(effect, key, player)
+      return tell(effect.otherwise || "Nothing happens.", player) if speaker.nil?
+      return tell(effect.otherwise ? "#{speaker} says: #{effect.otherwise}" : "#{speaker} doesn't want that now.", player, style: effect.otherwise ? "speech" : "normal")
+    end
     player.done << key unless player.done.include?(key)
     consume(item, player) if effect.takes
     text = speaker ? "#{speaker} says: #{effect.text}" : effect.text
-    tell(text, player, style: speaker ? "speech" : "normal")
+    tell(text, player, style: speaker ? "speech" : "normal") if effect.text
     effect.gives.each do |gift|
       player.inventory << make_copy(gift.clone, "given/#{gift.id}")
       tell("You receive: #{gift}.", player)
@@ -138,6 +163,59 @@ module Adventure
       @players.each_value { |p| tell(text, p, style: "event") unless p.equal?(player) }
     end
     add_note(player, key)
+    player.hitpoints = [player.hitpoints + effect.heals, player.max_hitpoints].min if effect.heals
+    if effect.to
+      player.came_from = player.location.id
+      move(player, find_location(effect.to))
+    end
+    return if effect.damage && !survives?(player, effect.damage)
+    arrive(player) if effect.to
+  end
+
+  # Whether a player meets all conditions of an effect, see Effect.
+  def applies?(effect, key, player)
+    !(effect.once && player.done.include?(key)) && effect.needs.all? { |k| player.meets?(k) } &&
+      effect.unless.none? { |k| player.meets?(k) } && (effect.score.nil? || score_of(player) >= effect.score)
+  end
+
+  def survives?(player, damage)
+    player.hitpoints = [player.hitpoints - damage, 0].max
+    tell("That costs you #{damage} health. Your health is #{player.hitpoints} of #{player.max_hitpoints}.", player, style: "hurt")
+    return true if player.hitpoints.positive?
+    announce("#{player} collapses.", player.location, except: player)
+    everyone.each { |c| c.target = nil if c.target.equal?(player) }
+    player.target = nil
+    wake_up(player)
+    false
+  end
+
+  # Treasure
+
+  def treasures
+    @configuration.items.each_value.select { |item| item.value.positive? }
+  end
+
+  # Every treasure counts once: while it's carried, or after it was left in a
+  # treasury.
+  def score_of(player)
+    treasures.select { |item| player.done.include?("treasure/#{item.id}") || player.meets?("item/#{item.id}") }.sum(&:value)
+  end
+
+  def score(player, _argument = "")
+    return tell("There are no treasures to collect in this world.", player) if treasures.empty?
+    tell("Your treasures are worth #{score_of(player)} of #{treasures.sum(&:value)}.", player)
+  end
+
+  # Whether an item is a treasure that this player still had to bring here.
+  def store_treasure(player, item)
+    key = "treasure/#{item.id}"
+    return false unless player.location.treasury? && item.value.positive? && !player.done.include?(key)
+    player.done << key
+    consume(item, player)
+    tell("You put it with your treasures: #{item}.", player)
+    announce("#{player} puts away: #{item}.", player.location, except: player)
+    score(player)
+    true
   end
 
   def consume(item, player)
