@@ -25,6 +25,7 @@ body {
 
 #header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: end;
   gap: 1rem;
@@ -40,6 +41,19 @@ body {
 #statistics { margin: 0; color: var(--dim); font-size: 13px; }
 #statistics span { display: block; }
 
+#world-row { display: flex; align-items: center; gap: 1ch; width: 100%; color: var(--dim); font-size: 13px; }
+#world {
+  flex: 1;
+  min-width: 0;
+  padding: .4rem .5rem;
+  border: 1px solid #59635f;
+  border-radius: 3px;
+  background: #1c2124;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
 #footer { display: flex; flex-wrap: wrap; gap: .25rem 2ch; margin-top: auto; padding: 0 1rem .5rem; font-size: 13px; }
 #footer a, #footer button { color: var(--dim); text-decoration: underline; text-underline-offset: 3px; }
 #footer a:hover, #footer button:hover { color: var(--accent); }
@@ -49,7 +63,11 @@ body {
 @media (min-width: 1200px) {
   #header { display: block; position: fixed; top: 0; left: 0; padding: 1rem; }
   #logo { font-size: 10px; }
+  #header { width: calc(50vw - 40ch); max-width: 34ch; }
   #statistics { margin-top: 1rem; }
+  #world-row { display: block; margin-top: 1rem; }
+  #world-row label { display: block; margin-bottom: .25rem; }
+  #world { width: 100%; }
   #footer { flex-direction: column; align-items: start; position: fixed; bottom: 0; left: 0; max-width: calc(50vw - 40ch); padding: 1rem; }
 }
 
@@ -95,11 +113,7 @@ body {
 #characters li { max-width: 60ch; padding: .75rem 0; border-bottom: 1px solid #333a3e; }
 #characters .row { align-items: center; margin: 0; max-width: none; }
 #characters .who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-#characters .world { margin-top: .5rem; padding-left: 2ch; }
-#worlds { max-width: 60ch; margin: 0 0 1.5rem; }
-#worlds dt { color: var(--accent); }
-#worlds dd { margin: 0 0 .5rem; }
-#worlds .online { color: var(--dim); }
+#summary { max-width: 60ch; margin: 0 0 1rem; }
 #characters .where { display: block; color: var(--dim); }
 
 #game { flex: 1; display: flex; flex-direction: column; min-height: 0; }

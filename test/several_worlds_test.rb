@@ -60,6 +60,22 @@ class SeveralWorldsTest < Minitest::Test
     result[:text]
   end
 
+  def test_going_to_another_world_while_playing
+    anna = join("Anna", "sea")
+    assert_equal %w[sea hill], anna.last("welcome")[:worlds].map { |w| w[:id] }
+    anna.events.clear
+    send_message(anna, "travel", world: "hill")
+    assert_equal "hill", anna.last("playing")[:world]
+    assert_nil anna.last("menu")
+    assert_equal [0, 1], log_in("Bob", "register").last("menu")[:worlds].map { |w| w[:online] }
+    anna.events.clear
+    send_message(anna, "travel", world: "hill")
+    assert_empty anna.events, "already there"
+    send_message(anna, "travel", world: "nowhere")
+    assert_equal ["unknown_world", "hill"], [anna.last("error")[:code], anna.last("playing")[:world]]
+    assert_match(/Playing now: Anna/, command(anna, "who").texts.last)
+  end
+
   def test_the_menu
     anna = log_in("Anna", "register")
     send_message(anna, "create", name: "Anna")

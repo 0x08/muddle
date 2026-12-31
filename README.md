@@ -260,6 +260,9 @@ An item with `respawn: 300` reappears in its place 300 seconds after somebody
 takes it. Taken ones that are left lying around disappear after the same time.
 Without `respawn` an item is unique: whoever has it, keeps it.
 
+With `limit: 2`, nobody can pick up more than two of an item, so that they don't
+stock up on food by waiting next to it.
+
 ## Several worlds
 
 If `MUDDLE_CONFIG` (or `MUDDLE_WORLD` with Docker Compose) is a directory, all
@@ -268,8 +271,7 @@ worlds in it are played at the same time:
 - `<any name>/world.yaml` for every world, or
 - if there are none of those, all files `*.yaml` in the directory itself.
 
-People choose a world when they start to play, and can go to another one with
-`quit` or `switch`. A character has the same name everywhere, but starts anew in
+People choose a world in the list below the logo, before or while they play. A character has the same name everywhere, but starts anew in
 each world: what it carries, its journal and its title stay behind until it
 comes back. Players in different worlds don't see each other.
 

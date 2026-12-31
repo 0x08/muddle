@@ -13,6 +13,8 @@ class Item
   attr_accessor :home
   # What this treasure adds to the score; 0 if it isn't one.
   attr_accessor :value
+  # How many of these somebody can carry; nil if there's no limit.
+  attr_accessor :limit
   # When this one disappears; managed by the engine.
   attr_accessor :expires_at
 

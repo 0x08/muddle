@@ -61,7 +61,10 @@ class Lobby
     if account.nil?
       receive_from_stranger(client, message, now)
     elsif in_game?(account)
-      command(account, message["text"]) if message["type"] == "command"
+      case message["type"]
+      when "command" then command(account, message["text"])
+      when "travel" then travel(account, message["world"])
+      end
     else
       receive_in_menu(account, message, now)
     end
@@ -274,7 +277,7 @@ class Lobby
     account.session = digest(token)
     @clients[client] = account
     @logger.info("account #{account.name} connected")
-    client.deliver(type: "welcome", account: account.name, token: token)
+    client.deliver(type: "welcome", account: account.name, token: token, worlds: describe_worlds)
   end
 
   def touch(account)
@@ -305,10 +308,14 @@ class Lobby
     end
   end
 
+  def describe_worlds
+    @worlds.each_value.map { |w| { id: w.id, name: w.name, summary: w.summary, online: w.online } }
+  end
+
   def show_menu(account)
     account.client.deliver(
       type: "menu",
-      worlds: @worlds.each_value.map { |w| { id: w.id, name: w.name, summary: w.summary, online: w.online } },
+      worlds: describe_worlds,
       characters: account.characters.map do |c|
         been = c.players.reject { |_, player| player.newcomer }
         { name: c.name, last: c.last_world, places: been.transform_values { |player| player.location.name } }
@@ -360,6 +367,23 @@ class Lobby
       return show_menu(account)
     end
     play(account, character.players[world.id] || arrive(character, world))
+  end
+
+  # Takes the character that somebody is playing to another world. If that's
+  # impossible, they stay where they are.
+  def travel(account, id)
+    current = account.playing
+    character = account.characters.find { |c| c.id == current.id }
+    world = @worlds[id]
+    return if world.equal?(current.world)
+    if world.nil?
+      refuse(account.client, "unknown_world", "That world isn't here any more.")
+    elsif world.full? && !world.present?(character.players[id])
+      refuse(account.client, "full", "#{world.name} is full. Try again later.")
+    else
+      return enter_world(account, character, id)
+    end
+    account.client.deliver(type: "playing", name: current.name, world: current.world.id)
   end
 
   # A character's first time in a world.

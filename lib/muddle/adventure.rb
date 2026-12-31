@@ -83,6 +83,7 @@ module Adventure
     if receiver.inventory.size >= self.class::MAX_CARRIED
       return tell("#{receiver} can't carry any more.", player)
     end
+    return tell("#{receiver} has enough of those: #{item}.", player) if enough?(receiver, item)
     transfer(item, player.inventory, receiver.inventory)
     tell("You give #{receiver}: #{item}.", player)
     tell("#{player} gives you: #{item}.", receiver)

@@ -17,8 +17,11 @@ let socket = null;
 let page = null; // "login", "menu" or "game"
 let connected = false; // logged in, with a working connection
 let registering = !localStorage.getItem("returning"); // new here?
+let worlds = []; // all there are, as described by the server
+let characters = []; // those in the menu
 let retryDelay = 1000;
 let retryTimer = null;
+let playingIn = null; // the id of a world
 const history = [];
 let historyIndex = 0;
 
@@ -29,6 +32,7 @@ function show(name) {
   page = name;
   for (const id of ["login", "menu", "game"]) $(id).hidden = id !== name;
   $("switch").hidden = name !== "game";
+  showWorlds();
   const first = { login: $("account"), menu: $("character"), game: input }[name];
   first.focus();
 }
@@ -53,11 +57,11 @@ function showLogin() {
 }
 
 function showMenu(menu) {
-  const several = menu.worlds.length > 1;
-  $("worlds").hidden = !several;
-  $("switch").textContent = several ? "Switch character or world" : "Switch character";
-  $("worlds").replaceChildren(...(several ? menu.worlds.flatMap(describeWorld) : []));
-  $("characters").replaceChildren(...menu.characters.map((character) => characterRow(character, menu.worlds)));
+  characters = menu.characters;
+  setWorlds(menu.worlds);
+  // Without a choice made in this tab: where somebody played before.
+  if (!worldChosen) chooseWorld(characters.map((character) => character.last).find((id) => worlds.some((world) => world.id === id)));
+  showCharacters();
   $("create-form").hidden = menu.full;
   $("character").value = "";
   showPasswordForm(false);
@@ -73,38 +77,51 @@ function showPasswordForm(visible) {
   $("password-open").hidden = visible;
 }
 
-function describeWorld(world) {
-  const name = element("dt", "", world.name);
-  if (world.online) name.append(element("span", "online", ` (${world.online} playing now)`));
-  return world.summary ? [name, element("dd", "", world.summary)] : [name];
+// The world in the list: the one that the menu is about, or that somebody plays.
+let worldChosen = false;
+
+function currentWorld() {
+  return worlds.find((world) => world.id === $("world").value) || worlds[0];
 }
 
-// With one world, there's one line: the character. Otherwise there's another
-// one below it for every world.
-function characterRow(character, worlds) {
+function setWorlds(list) {
+  const chosen = $("world").value;
+  worlds = list;
+  $("world").replaceChildren(...worlds.map((world) => {
+    const option = element("option", "", world.name);
+    option.value = world.id;
+    return option;
+  }));
+  if (worlds.some((world) => world.id === chosen)) $("world").value = chosen;
+  else worldChosen = false;
+  showWorlds();
+}
+
+function chooseWorld(id) {
+  if (!id) return;
+  $("world").value = id;
+  worldChosen = true;
+}
+
+function showWorlds() {
+  $("world-row").hidden = worlds.length < 2 || !["menu", "game"].includes(page);
+}
+
+function showCharacters() {
+  const world = currentWorld();
+  const online = world.online ? ` (${world.online} playing now)` : "";
+  $("summary").textContent = `${world.summary || world.name}${online}`;
+  $("summary").hidden = worlds.length < 2;
+  $("characters").replaceChildren(...characters.map((character) => characterRow(character, world)));
+}
+
+function characterRow(character, world) {
   const row = element("li");
   const line = element("div", "row");
   const who = element("span", "who", character.name);
-  const several = worlds.length > 1;
-  const place = (world) => element("span", "where", character.places[world.id] || "Not started yet");
-  const playButton = (world) => {
-    const main = !several || world.id === (character.last || worlds[0].id);
-    const play = button("Play", main ? "primary" : "", () => request({ type: "play", name: character.name, world: world.id }));
-    play.setAttribute("aria-label", several ? `Play ${character.name} in ${world.name}` : `Play ${character.name}`);
-    return play;
-  };
-  const lines = [line];
-  if (several) {
-    for (const world of worlds) {
-      const visit = element("div", "row world");
-      const where = element("span", "who", world.name);
-      where.append(place(world));
-      visit.append(where, playButton(world));
-      lines.push(visit);
-    }
-  } else {
-    who.append(place(worlds[0]));
-  }
+  who.append(element("span", "where", character.places[world.id] || "Not started yet"));
+  const play = button("Play", "primary", () => request({ type: "play", name: character.name, world: world.id }));
+  play.setAttribute("aria-label", `Play ${character.name}`);
   const rename = button("Rename", "", () => {
     const form = element("form", "row");
     const name = element("input");
@@ -113,7 +130,7 @@ function characterRow(character, worlds) {
     name.required = true;
     name.setAttribute("aria-label", `New name for ${character.name}`);
     const save = element("button", "primary", "Save");
-    const cancel = button("Cancel", "", () => { row.replaceChildren(...lines); rename.focus(); });
+    const cancel = button("Cancel", "", () => { row.replaceChildren(line); rename.focus(); });
     form.append(name, save, cancel);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -123,8 +140,8 @@ function characterRow(character, worlds) {
     name.select();
   });
   rename.setAttribute("aria-label", `Rename ${character.name}`);
-  line.append(who, ...(several ? [] : [playButton(worlds[0])]), rename);
-  row.append(...lines);
+  line.append(who, play, rename);
+  row.append(line);
   return row;
 }
 
@@ -214,6 +231,16 @@ $("switch").addEventListener("click", () => {
   if (!send({ type: "command", text: "quit" })) input.focus(); // not connected
 });
 
+// In the menu, this is about where to play. In the game, the character goes to
+// the other world at once.
+$("world").addEventListener("change", () => {
+  worldChosen = true;
+  setStatus("");
+  if (page === "menu") return showCharacters();
+  if (!send({ type: "travel", world: $("world").value })) $("world").value = playingIn; // not connected
+  input.focus();
+});
+
 // The numbers below the logo
 
 async function updateStatistics() {
@@ -284,6 +311,7 @@ function endSession(text) {
   connected = false;
   log.replaceChildren();
   history.length = historyIndex = 0;
+  worldChosen = false;
   showLogin();
   setStatus(text);
 }
@@ -297,6 +325,7 @@ function receive(event) {
       connected = true;
       retryDelay = 1000;
       $("account-name").textContent = event.account;
+      setWorlds(event.worlds);
       $("password").value = $("repeat").value = "";
       setStatus("");
       break;
@@ -307,6 +336,8 @@ function receive(event) {
       const player = `${event.name} in ${event.world}`;
       if (log.dataset.player !== player) log.replaceChildren();
       log.dataset.player = player;
+      playingIn = event.world;
+      chooseWorld(event.world);
       show("game");
       setTimeout(updateStatistics, 1000); // now includes us
       break;

@@ -88,6 +88,7 @@ items:
     type: food
     heals: 5
     respawn: 60
+    limit: 3 # nobody can carry more of them
   marshmallow:
     name: "Toasted marshmallow"
     description: "Crisp on the outside."

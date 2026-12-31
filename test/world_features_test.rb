@@ -11,7 +11,7 @@ class WorldFeaturesTest < Minitest::Test
     "items" => {
       "iron" => { "name" => "Iron key" }, "master" => { "name" => "Master key" }, "boots" => { "name" => "Boots" },
       "crown" => { "name" => "Crown", "value" => 30 }, "coin" => { "name" => "Coin", "value" => 5, "respawn" => 10 },
-      "badge" => { "name" => "Badge" }, "scroll" => { "name" => "Scroll" },
+      "badge" => { "name" => "Badge" }, "scroll" => { "name" => "Scroll" }, "beer" => { "name" => "Beer", "type" => "food", "heals" => 5, "respawn" => 10, "limit" => 2 },
     },
     "locations" => {
       "hall" => {
@@ -35,7 +35,7 @@ class WorldFeaturesTest < Minitest::Test
       },
       "gorge" => { "name" => "Gorge", "to" => { "e" => "hall" }, "enter" => { "fall" => { "text" => "Aaah!", "damage" => 100 } } },
       "bridge" => { "name" => "Bridge", "to" => { "e" => "hall" } },
-      "attic" => { "name" => "Attic", "to" => { "d" => "hall" } },
+      "attic" => { "name" => "Attic", "items" => %w[beer beer beer], "to" => { "d" => "hall" } },
     },
     "npcs" => {
       "guard" => { "name" => "Guard", "hitpoints" => 5, "location" => "vault", "roams" => false, "aggressive" => true,
@@ -124,6 +124,17 @@ class WorldFeaturesTest < Minitest::Test
     assert_equal ["You have already done that."], tell(@anna, "drink")
     assert_equal ["Not like this."], tell(@anna, "swim")
     assert_equal "Refreshing.", tell(@anna, "n", "get boots", "s", "swim").last
+  end
+
+  def test_nobody_can_stock_up
+    bob = join("Bob")
+    [@anna, bob].each { |player| player.location = @configuration.locations["attic"] }
+    assert_equal ["You pick up: Beer.", "You pick up: Beer.", "You have enough of those: Beer."], tell(@anna, "get beer", "get beer", "get beer")
+    tell(bob, "get beer")
+    assert_equal ["Anna has enough of those: Beer."], tell(bob, "give beer to anna")
+    @anna.hitpoints = 5
+    tell(@anna, "drink beer")
+    assert_equal ["You give Anna: Beer."], tell(bob, "give beer to anna")
   end
 
   def test_treasure

@@ -20,6 +20,10 @@
       <span>Playing now: <b id="online"></b></span>
       <span>Past 7 days: <b id="recent"></b></span>
     </p>
+    <div id="world-row" hidden>
+      <label for="world">World</label>
+      <select id="world"></select>
+    </div>
   </header>
 
   <p id="status" role="status"></p>
@@ -43,7 +47,7 @@
 
   <main id="menu" class="page" hidden>
     <h1>Your characters</h1>
-    <dl id="worlds"></dl>
+    <p id="summary" hidden></p>
     <ul id="characters"></ul>
     <form id="create-form">
       <label for="character">New character</label>

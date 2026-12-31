@@ -322,11 +322,17 @@ class MuddleEngine
     item = find(player.location.items, argument)
     return tell("You don't see that here.", player) if item.nil?
     return tell("You can't carry any more.", player) if player.inventory.size >= MAX_CARRIED
+    return tell("You have enough of those: #{item}.", player) if enough?(player, item)
     transfer(item, player.location.items, player.inventory)
     detach(item)
     tell("You pick up: #{item}.", player)
     add_note(player, "item/#{item.id}")
     announce("#{player} picks up: #{item}.", player.location, except: player)
+  end
+
+  # Or people would stock up on things that reappear.
+  def enough?(player, item)
+    item.limit && player.inventory.count { |i| i.id == item.id } >= item.limit
   end
 
   def drop(player, argument)

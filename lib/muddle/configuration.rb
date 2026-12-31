@@ -289,6 +289,7 @@ class Configuration
       end
       add_note("item/#{id}", item)
       i.value = whole_number(item.fetch("value", 0), 0, "value of item #{id}")
+      i.limit = item["limit"] && whole_number(item["limit"], 1, "limit of item #{id}")
       i.respawn = item["respawn"]
       unless i.respawn.nil? || seconds?(i.respawn)
         raise "respawn of item #{id} must be a number of seconds"
