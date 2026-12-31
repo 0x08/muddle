@@ -20,9 +20,12 @@
       <span>Playing now: <b id="online"></b></span>
       <span>Past 7 days: <b id="recent"></b></span>
     </p>
-    <div id="world-row" hidden>
-      <label for="world">World</label>
-      <select id="world"></select>
+    <div id="choices">
+      <div id="world-row" hidden>
+        <label for="world">World</label>
+        <select id="world"></select>
+      </div>
+      <button id="switch" type="button" hidden>Switch character</button>
     </div>
   </header>
 
@@ -81,7 +84,6 @@
   </main>
 
   <footer id="footer">
-    <button id="switch" type="button" hidden>Switch character</button>
     <a href="https://github.com/0x08/muddle/issues" target="_blank" rel="noopener">Report a bug or suggest something</a>
   </footer>
 </body>

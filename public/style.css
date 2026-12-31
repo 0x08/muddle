@@ -41,7 +41,9 @@ body {
 #statistics { margin: 0; color: var(--dim); font-size: 13px; }
 #statistics span { display: block; }
 
-#world-row { display: flex; align-items: center; gap: 1ch; width: 100%; color: var(--dim); font-size: 13px; }
+#choices { display: flex; align-items: center; gap: 1.5ch; width: 100%; color: var(--dim); font-size: 13px; }
+#choices:not(:has(> :not([hidden]))) { display: none; }
+#world-row { display: flex; flex: 1; align-items: center; gap: 1ch; min-width: 0; }
 #world {
   flex: 1;
   min-width: 0;
@@ -55,9 +57,14 @@ body {
 }
 
 #footer { display: flex; flex-wrap: wrap; gap: .25rem 2ch; margin-top: auto; padding: 0 1rem .5rem; font-size: 13px; }
-#footer a, #footer button { color: var(--dim); text-decoration: underline; text-underline-offset: 3px; }
-#footer a:hover, #footer button:hover { color: var(--accent); }
-#footer button { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+#footer a, #switch { color: var(--dim); text-decoration: underline; text-underline-offset: 3px; }
+#footer a:hover, #switch:hover { color: var(--accent); }
+#switch { flex: none; padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+
+@media (max-width: 500px) {
+  /* The name of the world says enough, except to screen readers. */
+  #world-row label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 
 /* Next to the console if there's room, or else above and below it. */
 @media (min-width: 1200px) {
@@ -65,7 +72,8 @@ body {
   #logo { font-size: 10px; }
   #header { width: calc(50vw - 40ch); max-width: 34ch; }
   #statistics { margin-top: 1rem; }
-  #world-row { display: block; margin-top: 1rem; }
+  #choices { display: block; margin-top: 1rem; }
+  #world-row { display: block; margin-bottom: .75rem; }
   #world-row label { display: block; margin-bottom: .25rem; }
   #world { width: 100%; }
   #footer { flex-direction: column; align-items: start; position: fixed; bottom: 0; left: 0; max-width: calc(50vw - 40ch); padding: 1rem; }
